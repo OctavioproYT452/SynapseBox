@@ -81,6 +81,13 @@ pub fn install(rel: &Release, log: &mut dyn FnMut(&str)) -> R<()> {
         None
     };
     let me = std::env::current_exe().map_err(|e| Fail::Io(e.to_string()))?;
+    // Paquetes nuevos (1.4.0+): llevan el instalador. Se ejecuta en silencio (Windows pedirá permiso de administrador) y reabre la app al terminar.
+    if let Some(setup) = found("SynapseBox-Setup.exe") {
+        let folder = me.parent().map(|p| p.display().to_string()).unwrap_or_default();
+        log("Ejecutando el instalador: acepta el aviso de permisos de Windows; la app se cerrará y volverá a abrirse sola …");
+        Command::new(&setup).args(["--silent", "--launch", "--dir", &folder]).spawn().map_err(|e| Fail::Io(format!("No se pudo ejecutar el instalador: {}", e)))?;
+        return Ok(()); // no se borra la carpeta temporal: el instalador sigue usándola
+    }
     let folder = me.parent().ok_or_else(|| Fail::Io("No se encontró la carpeta de instalación".into()))?.to_path_buf();
     let mut replaced = 0;
     for name in ["synapsebox.exe", "sbox.exe"] {

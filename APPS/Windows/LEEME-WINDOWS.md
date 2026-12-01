@@ -14,7 +14,7 @@ Se compila **desde Debian 13 con solo la terminal** (compilación cruzada con mi
 git clone --depth 1 https://github.com/OctavioproYT452/SynapseBox.git
 cd SynapseBox/APPS/Windows
 ./build-windows.sh
-# (o, con el zip que recibiste: unzip SynapseBox-Windows_1.3.0.zip && cd windows && ./build-windows.sh)
+# (o, con el zip que recibiste: unzip SynapseBox-Windows_1.4.0.zip && cd windows && ./build-windows.sh)
 ```
 
 El script hace, por ti, esto (puedes copiarlo a mano si prefieres):
@@ -35,19 +35,22 @@ cargo build --release
 #    → target/x86_64-pc-windows-gnu/release/synapsebox.exe  y  sbox.exe
 ```
 
-Al terminar, `dist/SynapseBox-Windows-v1.3.0.zip` contiene los dos `.exe`, `install.ps1`/`install.cmd`, `uninstall.ps1` y este archivo. Opciones: `--skip-deps` (ya tienes todo instalado) y `--debug` (compilación rápida para probar). La primera compilación descarga las librerías y tarda unos minutos.
+Al terminar, `dist/SynapseBox-Windows-v1.4.0.zip` contiene **`SynapseBox-Setup.exe`** (el instalador, con `synapsebox.exe` y `sbox.exe` dentro) y este archivo. Opciones: `--skip-deps` y `--debug`. El instalador se compila en un segundo paso (feature `installer`) con los dos programas ya compilados.
 
 Si algo falla, copia el error tal cual (las últimas 30 líneas de `cargo build`) para corregirlo.
 
 ## Instalar en Windows
 
-1. Copia `dist/SynapseBox-Windows-v1.3.0.zip` a tu PC con Windows (por ejemplo con `scp`), descomprímelo.
-2. Doble clic en **`install.cmd`** (o en PowerShell: `powershell -ExecutionPolicy Bypass -File install.ps1`). Se instala para tu usuario en `%LOCALAPPDATA%\Programs\SynapseBox` (sin administrador), crea el acceso directo **SynapseBox** en el menú Inicio y añade `sbox` al PATH. Con `-Service` activa también la sincronización en segundo plano.
-3. Abre **SynapseBox** y escribe la dirección de tu servidor (`https://nube.ejemplo.com`, `192.168.1.20:3001` o un enlace de ngrok), usuario y contraseña. En una terminal nueva: `sbox help`.
+1. Copia `dist/SynapseBox-Windows-v1.4.0.zip` a tu PC con Windows, descomprímelo y ejecuta **`SynapseBox-Setup.exe`** (es el programa principal).
+2. El asistente (mismo diseño oscuro que la app de Android) instala **`synapsebox.exe`** y **`sbox.exe`** en `C:\Program Files\SynapseBox`, crea el acceso directo en el menú Inicio (y en el escritorio si quieres), añade `sbox` al PATH y registra la desinstalación en *Aplicaciones*. Windows pedirá permiso de administrador.
+3. Si no los tienes, marca **Node.js (LTS)** y **Git**: se descargan de internet (con `winget` y, si no existe o falla, directamente de nodejs.org y de la última versión de Git for Windows en GitHub) y se instalan en silencio. Son los que necesita «Instalar SynapseBox en este equipo» (opción del inicio de sesión).
+4. Abre **SynapseBox** y escribe la dirección de tu servidor, usuario y contraseña. En una terminal NUEVA: `sbox help`.
+
+Opciones del instalador por línea de órdenes: `SynapseBox-Setup.exe --silent [--dir "C:\ruta"] [--node] [--git] [--svc] [--desktop] [--launch]` (sin ventana; es lo que usa la actualización desde la app).
 
 Windows SmartScreen puede avisar de que el programa no está firmado («Más información → Ejecutar de todos modos»): los `.exe` no llevan firma de código.
 
-Desinstalar: `uninstall.ps1` (con `-Purge` borra también ajustes y estado; tus archivos no se tocan).
+**Desinstalar:** *Configuración → Aplicaciones → SynapseBox* (o `uninstall.exe` en la carpeta de instalación). Quita programas, accesos directos y PATH; puedes marcar «borrar también mis ajustes». Tus archivos y Node.js/Git no se tocan.
 
 ## Terminal: `sbox`
 
@@ -65,6 +68,11 @@ sbox sessions ; sbox passwd ; sbox trash ; sbox search informe ; sbox update ins
 ```
 
 `sbox help` muestra todas las órdenes. Autocompletado en PowerShell: `sbox completion | Out-String | Invoke-Expression` (añádelo a tu `$PROFILE`).
+
+## Novedades 1.4.0
+
+- **`SynapseBox-Setup.exe` es ahora el programa principal**: instalador gráfico que instala `synapsebox.exe` y `sbox.exe`, e instala Node.js y Git desde internet si faltan. Incluye desinstalador y registro en Aplicaciones.
+- La actualización desde la app ejecuta el instalador en silencio y reabre la app.
 
 ## Novedades 1.3.0
 

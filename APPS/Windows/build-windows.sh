@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Compila SynapseBox para Windows (x86_64) desde Debian 13 (o Ubuntu/Debian recientes), solo con terminal.
-# Resultado: dist/SynapseBox-Windows-vX.Y.Z.zip  (synapsebox.exe + sbox.exe + instalador de PowerShell)
+# Resultado: dist/SynapseBox-Windows-vX.Y.Z.zip  con SynapseBox-Setup.exe (el instalador, que lleva dentro synapsebox.exe y sbox.exe)
 #
 #   ./build-windows.sh               instala lo necesario (pide sudo), compila y empaqueta
 #   ./build-windows.sh --skip-deps   salta la instalación de paquetes y de Rust (si ya los tienes)
@@ -33,16 +33,20 @@ echo "==> 3/4  Compilando ($PROFILE) — la primera vez descarga las librerías 
 if [ "$PROFILE" = release ]; then cargo build --release --target x86_64-pc-windows-gnu; else cargo build --target x86_64-pc-windows-gnu; fi
 OUT="target/x86_64-pc-windows-gnu/$PROFILE"
 for f in synapsebox.exe sbox.exe; do [ -f "$OUT/$f" ] || { echo "No se generó $OUT/$f"; exit 1; }; done
+echo "==> Instalador (SynapseBox-Setup.exe, con los dos programas dentro)"
+SB_APP_EXE="$PWD/$OUT/synapsebox.exe" SB_CLI_EXE="$PWD/$OUT/sbox.exe" \
+  cargo build $([ "$PROFILE" = release ] && echo --release) --target x86_64-pc-windows-gnu --features installer --bin synapsebox-setup
+[ -f "$OUT/synapsebox-setup.exe" ] || { echo "No se generó $OUT/synapsebox-setup.exe"; exit 1; }
 
 echo "==> 4/4  Empaquetando"
 VER="$(sed -n 's/^version *= *"\(.*\)"/\1/p' Cargo.toml | head -1)"
 NAME="SynapseBox-Windows-v$VER"
 rm -rf "dist/$NAME" "dist/$NAME.zip"; mkdir -p "dist/$NAME"
-cp "$OUT/synapsebox.exe" "$OUT/sbox.exe" install.ps1 install.cmd uninstall.ps1 "dist/$NAME/"
+cp "$OUT/synapsebox-setup.exe" "dist/$NAME/SynapseBox-Setup.exe"
 cp LEEME-WINDOWS.md "dist/$NAME/LEEME.txt"
 ( cd dist && zip -qr "$NAME.zip" "$NAME" )
 rm -rf "dist/$NAME"
 echo
 echo "Listo: dist/$NAME.zip ($(du -h "dist/$NAME.zip" | cut -f1))"
-echo "  · Pásalo a un Windows 10/11, descomprímelo y ejecuta install.cmd (o: powershell -ExecutionPolicy Bypass -File install.ps1)."
+echo "  · Pásalo a un Windows 10/11, descomprímelo y ejecuta SynapseBox-Setup.exe (instala synapsebox.exe y sbox.exe y, si quieres, Node.js y Git)."
 echo "  · Para que las apps instaladas se actualicen solas, súbelo a APPS/Windows/dist/ de la rama main del repositorio."

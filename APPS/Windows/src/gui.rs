@@ -68,7 +68,7 @@ pub fn run() -> eframe::Result {
     }))
 }
 
-fn load_icon() -> Option<egui::IconData> {
+pub fn load_icon() -> Option<egui::IconData> {
     let bytes = include_bytes!("../assets/icon.png");
     let mut dec = png::Decoder::new(std::io::Cursor::new(&bytes[..]));
     dec.set_transformations(png::Transformations::EXPAND);
@@ -102,9 +102,9 @@ fn icon_src(name: &str) -> egui::ImageSource<'static> {
         _ => egui::include_image!("../assets/icons/dot-off.svg"),
     }
 }
-const GREEN: Color32 = Color32::from_rgb(46, 160, 100);
-const AMBER: Color32 = Color32::from_rgb(214, 140, 20);
-const RED: Color32 = Color32::from_rgb(210, 70, 70);
+pub const GREEN: Color32 = Color32::from_rgb(46, 160, 100);
+pub const AMBER: Color32 = Color32::from_rgb(214, 140, 20);
+pub const RED: Color32 = Color32::from_rgb(210, 70, 70);
 
 /// Icono SVG (blanco en el archivo, teñido aquí con el color indicado o el del texto).
 fn icon(ui: &mut egui::Ui, name: &str, tint: Option<Color32>) {
@@ -117,13 +117,13 @@ fn note(ui: &mut egui::Ui, kind: &str, text: &str) {
     ui.horizontal_wrapped(|ui| { icon(ui, ic, Some(col)); ui.label(RichText::new(text).color(col)); });
 }
 // ---------- Tema (mismo estilo que la app de Android; oscuro por defecto) ----------
-const ACCENT: Color32 = Color32::from_rgb(109, 124, 255);
-const ACCENT_D: Color32 = Color32::from_rgb(63, 77, 209);
-const SURFACE: Color32 = Color32::from_rgb(15, 17, 23);
-const CARD: Color32 = Color32::from_rgb(24, 27, 38);
-const OUTLINE: Color32 = Color32::from_rgb(42, 47, 62);
+pub const ACCENT: Color32 = Color32::from_rgb(109, 124, 255);
+pub const ACCENT_D: Color32 = Color32::from_rgb(63, 77, 209);
+pub const SURFACE: Color32 = Color32::from_rgb(15, 17, 23);
+pub const CARD: Color32 = Color32::from_rgb(24, 27, 38);
+pub const OUTLINE: Color32 = Color32::from_rgb(42, 47, 62);
 
-fn apply_theme(ctx: &egui::Context) {
+pub fn apply_theme(ctx: &egui::Context) {
     ctx.options_mut(|o| o.theme_preference = egui::ThemePreference::Dark);
     let mut v = egui::Visuals::dark();
     v.panel_fill = SURFACE; v.window_fill = CARD; v.extreme_bg_color = Color32::from_rgb(11, 12, 17); v.faint_bg_color = CARD;
@@ -138,7 +138,7 @@ fn apply_theme(ctx: &egui::Context) {
     ctx.style_mut_of(egui::Theme::Dark, |s| { s.spacing.item_spacing = egui::vec2(9.0, 9.0); s.spacing.button_padding = egui::vec2(14.0, 7.0); });
 }
 /// Cabecera con degradado, como la de la app de Android.
-fn hero(ui: &mut egui::Ui, title: &str, sub: &str) {
+pub fn hero(ui: &mut egui::Ui, title: &str, sub: &str) {
     let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 78.0), egui::Sense::hover());
     let mid = Color32::from_rgb(86, 100, 232);
     let mut mesh = egui::Mesh::default();
@@ -155,7 +155,7 @@ fn tile(ui: &mut egui::Ui, ic: &str, t: &str, w: f32) -> bool {
     let img = egui::Image::new(icon_src(ic)).tint(Color32::WHITE).fit_to_exact_size(egui::vec2(22.0, 22.0));
     ui.add_sized([w, 64.0], egui::Button::image_and_text(img, RichText::new(t).strong().color(Color32::WHITE)).fill(ACCENT_D)).clicked()
 }
-fn card(ui: &mut egui::Ui, title: &str, add: impl FnOnce(&mut egui::Ui)) {
+pub fn card(ui: &mut egui::Ui, title: &str, add: impl FnOnce(&mut egui::Ui)) {
     egui::Frame::none().fill(CARD).stroke(egui::Stroke::new(1.0_f32, OUTLINE)).rounding(18.0).inner_margin(16.0).show(ui, |ui| {
         ui.set_width(ui.available_width());
         if !title.is_empty() { ui.label(RichText::new(title).strong().size(15.0).color(ACCENT)); ui.add_space(6.0); }
