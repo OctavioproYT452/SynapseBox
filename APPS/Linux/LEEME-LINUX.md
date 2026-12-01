@@ -4,20 +4,17 @@ Cliente de escritorio (GTK 4, escrito en Rust) para tu servidor SynapseBox 2.23 
 
 ## Instalar
 
-1. Dependencias de compilación (una sola vez):
-   - Debian / Ubuntu / Mint: `sudo apt install build-essential pkg-config libgtk-4-dev cargo`
-   - Fedora: `sudo dnf install gcc pkgconf-pkg-config gtk4-devel cargo`
-   - Arch: `sudo pacman -S base-devel gtk4 rust`
-   - openSUSE: `sudo zypper install gcc pkg-config gtk4-devel cargo`
-   - Si tu `cargo` es anterior a 1.80, instala Rust desde <https://rustup.rs>.
-2. Descomprime y ejecuta el instalador:
-   ```bash
-   tar -xzf SynapseBox-v1.4.0.tar.gz
-   cd synapsebox-linux-1.4.0
-   ./install.sh              # para tu usuario (~/.local), sin sudo
-   ```
-   La primera compilación descarga las librerías de Rust y tarda unos minutos. Para todos los usuarios: `sudo ./install.sh --prefix /usr/local`.
-3. Abre **SynapseBox** desde el menú de aplicaciones (o `synapsebox-linux`). Si no ves el comando, añade `~/.local/bin` a tu `PATH`.
+**Instalador automático (recomendado):** `synapsebox-installer.sh` detecta tu distribución (Debian/Ubuntu/Mint, Fedora/RHEL, Arch/Manjaro, openSUSE, Alpine, Void), instala lo que falte (compilador, GTK 4, git, curl; y Node.js si lo aceptas) pidiendo tu contraseña de `sudo` solo si hace falta, instala Rust con rustup para tu usuario, **clona** el repositorio, **compila** la app para tu procesador y la **instala** con su icono en el menú y el comando `sbox`.
+
+```bash
+bash synapsebox-installer.sh                 # para tu usuario (~/.local)
+bash synapsebox-installer.sh -y --service    # sin preguntas y con sincronización en segundo plano
+curl -fsSL https://raw.githubusercontent.com/OctavioproYT452/SynapseBox/HEAD/APPS/Linux/synapsebox-installer.sh | bash   # sin descargar nada antes
+```
+
+Opciones: `-y/--yes`, `--service`, `--with-node`, `--prefix DIR`, `--local` (compila el código que está junto al script, sin clonar), `--no-launch`. Para que el comando de una línea funcione, sube `synapsebox-installer.sh` a `APPS/Linux/` del repositorio.
+
+**A mano:** instala las dependencias (`build-essential pkg-config libgtk-4-dev` en Debian/Ubuntu; `gcc pkgconf-pkg-config gtk4-devel` en Fedora; `base-devel gtk4` en Arch), Rust ≥ 1.80 (<https://rustup.rs>) y ejecuta `./install.sh` (para tu usuario, sin sudo). Abre **SynapseBox** desde el menú de aplicaciones.
 
 ## Usar
 
@@ -57,6 +54,10 @@ La app mira la carpeta **`APPS/Linux/dist`** de la rama `main` de `OctavioproYT4
 ## Desinstalar
 
 `./uninstall.sh` (añade `--purge` para borrar también ajustes y estado; tus archivos no se tocan).
+
+## Novedades 1.5.0
+
+- **Instalador automático `synapsebox-installer.sh`:** detecta tu SO, instala dependencias (sudo solo si hace falta), clona, compila e instala, con una interfaz de terminal en los colores de la app de Android.
 
 ## Novedades 1.4.0
 
