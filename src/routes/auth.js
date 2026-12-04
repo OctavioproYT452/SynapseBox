@@ -12,6 +12,7 @@ const ai = require("../ai");
 const tf = require("../services/twofa");
 const disks = require("../services/disks");
 
+const logins = require("../services/logins");
 const DUMMY_HASH = hash("synapsebox-dummy-password");
 router.post("/api/register", wrap(async (req, res) => {
   if (setting("allow_registration") !== "1") throw Error("El registro está desactivado");
@@ -40,7 +41,7 @@ router.post("/api/login", (req, res) => {
   if (password.length > 1024 || username.length > 64) return res.status(400).json({ error: "Credenciales inválidas" });
   const u = get("SELECT * FROM users WHERE username=?", username);
   if (!u) verify(password, DUMMY_HASH); // mismo coste que un usuario real: no se puede averiguar qué usuarios existen por el tiempo de respuesta
-  if (!u || !verify(password, u.password_hash)) { addFail(key); addFail(ipKey, 20); return res.status(401).json({ error: "Credenciales inválidas" }); }
+  if (!u || !verify(password, u.password_hash)) { addFail(key); addFail(ipKey, 20); if (u) logins.record(req, u.id, 0); return res.status(401).json({ error: "Credenciales inválidas" }); }
   if (u.suspended) return res.status(403).json({ error: "Cuenta suspendida. Contacta con un administrador." });
   fails.delete(key);
   if (u.totp_on) return res.json({ success: true, need2fa: true, ticket: tf.newTicket(u.id) }); // falta el segundo factor
@@ -48,6 +49,7 @@ router.post("/api/login", (req, res) => {
 });
 function finish(req, res, u) {
   run("UPDATE users SET last_login=?,last_ip=? WHERE id=?", now(), req.ip, u.id);
+  logins.record(req, u.id, 1);
   const tk = startSession(req, res, u.id); req.user = u;
   res.json({ success: true, admin: !!u.is_admin, ...tk, user: { username: u.username, uuid: u.uuid, admin: !!u.is_admin } });
 }

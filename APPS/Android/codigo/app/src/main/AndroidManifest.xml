@@ -49,6 +49,11 @@
         <activity android:name=".ExploreActivity" android:exported="false" />
         <activity android:name=".AppearanceActivity" android:exported="false" />
         <activity android:name=".SecurityActivity" android:exported="false" />
+        <activity android:name=".TrashActivity" android:exported="false" />
+        <activity android:name=".SharesActivity" android:exported="false" />
+        <activity android:name=".StatsActivity" android:exported="false" />
+        <activity android:name=".NotesActivity" android:exported="false" />
+        <activity android:name=".LoginsActivity" android:exported="false" />
         <activity android:name=".LockActivity" android:exported="false" android:excludeFromRecents="true" />
 
         <provider android:name="androidx.core.content.FileProvider" android:authorities="${applicationId}.files" android:exported="false" android:grantUriPermissions="true">

@@ -12,6 +12,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import okio.BufferedSink
 import okio.source
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.RandomAccessFile
@@ -306,4 +307,40 @@ object Api {
         val a = JSONObject(r.body?.string().orEmpty()).optJSONArray("items")
         (0 until (a?.length() ?: 0)).map { val o = a!!.getJSONObject(it); Item(o.optString("name"), o.optString("path"), o.optBoolean("isDir"), o.optLong("size"), o.optLong("mtime")) }
     }
+    // ---------- 1.10.0: papelera, enlaces, estadísticas, notas y actividad de la cuenta ----------
+    private fun post(path: String, body: JSONObject = JSONObject()) = Request.Builder().url(url(path)).post(body.toString().toRequestBody(JSON))
+    private fun getJ(path: String, vararg q: Pair<String, String>): JSONObject = call(Request.Builder().url(url(path, *q)).get()) { JSONObject(it.body?.string().orEmpty()) }
+    private fun <T> JSONArray?.mapObj(f: (JSONObject) -> T): List<T> = (0 until (this?.length() ?: 0)).map { f(this!!.getJSONObject(it)) }
+
+    class TrashItem(val id: String, val name: String, val path: String, val isDir: Boolean, val size: Long, val deletedAt: Long)
+    class TrashInfo(val items: List<TrashItem>, val enabled: Boolean, val days: Int, val bytes: Long)
+    fun trash(): TrashInfo { val j = getJ("api/trash"); return TrashInfo(j.optJSONArray("items").mapObj { TrashItem(it.optString("id"), it.optString("name"), it.optString("path"), it.optBoolean("isDir"), it.optLong("size"), it.optLong("deleted_at")) }, j.optBoolean("enabled", true), j.optInt("days"), j.optLong("bytes")) }
+    fun trashRestore(id: String): String = call(post("api/trash/restore", JSONObject().put("id", id))) { JSONObject(it.body?.string().orEmpty()).optString("path") }
+    fun trashDelete(id: String) { call(post("api/trash/delete", JSONObject().put("id", id))) { } }
+    fun trashEmpty(): Int = call(post("api/trash/empty")) { JSONObject(it.body?.string().orEmpty()).optInt("removed") }
+
+    class ShareLink(val token: String, val path: String, val isDir: Boolean, val expiresAt: Long, val locked: Boolean, val maxDl: Int, val dlCount: Int, val url: String, val expired: Boolean)
+    fun shares(): List<ShareLink> = getJ("api/shares").optJSONArray("shares").mapObj {
+        ShareLink(it.optString("token"), it.optString("path"), it.optInt("is_dir") == 1, it.optLong("expires_at"), it.optBoolean("locked"), it.optInt("max_dl"), it.optInt("dl_count"), it.optString("url").ifEmpty { Prefs.server + "/s/" + it.optString("token") }, it.optBoolean("expired")) }
+    fun shareRevoke(token: String) { call(post("api/share/revoke", JSONObject().put("token", token))) { } }
+    /** Cambia caducidad (días, 0 = sin caducidad) y límite de descargas (0 = sin límite). Necesita servidor 2.29+. */
+    fun shareUpdate(token: String, days: Int, maxDownloads: Int, resetCount: Boolean) { call(post("api/share/update", JSONObject().put("token", token).put("days", days).put("max_downloads", maxDownloads).put("reset_count", resetCount))) { } }
+    fun shareCreate(path: String, days: Int, password: String, maxDownloads: Int): String =
+        call(post("api/share", JSONObject().put("path", path).put("days", days).put("password", password).put("max_downloads", maxDownloads))) { JSONObject(it.body?.string().orEmpty()).optString("url") }
+
+    class TypeStat(val type: String, val count: Int, val bytes: Long)
+    class DirStat(val path: String, val bytes: Long)
+    class Stats(val types: List<TypeStat>, val dirs: List<DirStat>, val oldCount: Int, val oldBytes: Long, val partial: Boolean, val scanned: Int)
+    fun stats(): Stats { val j = getJ("api/stats"); return Stats(j.optJSONArray("types").mapObj { TypeStat(it.optString("type"), it.optInt("count"), it.optLong("bytes")) }, j.optJSONArray("dirs").mapObj { DirStat(it.optString("path").ifEmpty { it.optString("name") }, it.optLong("bytes")) }, j.optInt("oldCount"), j.optLong("oldBytes"), j.optBoolean("partial"), j.optInt("scanned")) }
+
+    class Note(val id: Int, val title: String, val body: String, val pinned: Boolean, val updatedAt: Long)
+    fun notes(q: String = ""): List<Note> = getJ("api/notes", *(if (q.isBlank()) emptyArray() else arrayOf("q" to q))).optJSONArray("notes").mapObj { Note(it.optInt("id"), it.optString("title"), it.optString("body"), it.optBoolean("pinned"), it.optLong("updated_at")) }
+    fun noteSave(id: Int, title: String, body: String, pinned: Boolean) {
+        val b = JSONObject().put("title", title).put("body", body).put("pinned", pinned)
+        call(if (id == 0) post("api/notes", b) else post("api/notes/$id", b)) { }
+    }
+    fun noteDelete(id: Int) { call(Request.Builder().url(url("api/notes/$id")).delete()) { } }
+
+    class LoginEntry(val ts: Long, val ip: String, val ua: String, val ok: Boolean)
+    fun logins(): List<LoginEntry> = getJ("api/security/logins").optJSONArray("items").mapObj { LoginEntry(it.optLong("ts"), it.optString("ip"), it.optString("ua"), it.optBoolean("ok", true)) }
 }

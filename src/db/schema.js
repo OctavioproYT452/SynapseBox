@@ -43,9 +43,13 @@ module.exports = function createSchema(db) {
   CREATE INDEX IF NOT EXISTS audit_ts ON audit(ts);
   INSERT OR IGNORE INTO disks(id,name,path,kind,accepting,max_gb,created_at) VALUES(1,'Principal','','internal',1,0,0);
   INSERT OR IGNORE INTO settings VALUES('allow_registration','1'),('default_quota_mb','100');
+  CREATE TABLE IF NOT EXISTS login_log(id INTEGER PRIMARY KEY, user_id INTEGER, ts INTEGER, ip TEXT, ua TEXT, ok INTEGER DEFAULT 1);
+  CREATE INDEX IF NOT EXISTS login_log_user ON login_log(user_id, ts);
+  CREATE TABLE IF NOT EXISTS notes(id INTEGER PRIMARY KEY, user_id INTEGER REFERENCES users(id) ON DELETE CASCADE, title TEXT NOT NULL DEFAULT '', body TEXT NOT NULL DEFAULT '', pinned INTEGER DEFAULT 0, created_at INTEGER, updated_at INTEGER);
+  CREATE INDEX IF NOT EXISTS notes_user ON notes(user_id, updated_at);
   `);
 
-  for (const q of ["ALTER TABLE users ADD COLUMN theme TEXT", "ALTER TABLE shares ADD COLUMN pw TEXT", "ALTER TABLE user_themes ADD COLUMN public INTEGER DEFAULT 0", "ALTER TABLE users ADD COLUMN uuid TEXT", "ALTER TABLE users ADD COLUMN ai_limit INTEGER", "ALTER TABLE users ADD COLUMN ai_period TEXT", "ALTER TABLE users ADD COLUMN totp_secret TEXT", "ALTER TABLE users ADD COLUMN totp_pending TEXT", "ALTER TABLE users ADD COLUMN totp_on INTEGER DEFAULT 0", "ALTER TABLE users ADD COLUMN totp_last INTEGER DEFAULT 0", "ALTER TABLE users ADD COLUMN dav_on INTEGER DEFAULT 0", "ALTER TABLE users ADD COLUMN dav_hash TEXT", "ALTER TABLE users ADD COLUMN dav_at INTEGER", "ALTER TABLE discord_welcome ADD COLUMN role_id TEXT", "ALTER TABLE users ADD COLUMN disk_id INTEGER"]) try { db.exec(q); } catch { }
+  for (const q of ["ALTER TABLE users ADD COLUMN theme TEXT", "ALTER TABLE shares ADD COLUMN pw TEXT", "ALTER TABLE user_themes ADD COLUMN public INTEGER DEFAULT 0", "ALTER TABLE users ADD COLUMN uuid TEXT", "ALTER TABLE users ADD COLUMN ai_limit INTEGER", "ALTER TABLE users ADD COLUMN ai_period TEXT", "ALTER TABLE users ADD COLUMN totp_secret TEXT", "ALTER TABLE users ADD COLUMN totp_pending TEXT", "ALTER TABLE users ADD COLUMN totp_on INTEGER DEFAULT 0", "ALTER TABLE users ADD COLUMN totp_last INTEGER DEFAULT 0", "ALTER TABLE users ADD COLUMN dav_on INTEGER DEFAULT 0", "ALTER TABLE users ADD COLUMN dav_hash TEXT", "ALTER TABLE users ADD COLUMN dav_at INTEGER", "ALTER TABLE discord_welcome ADD COLUMN role_id TEXT", "ALTER TABLE users ADD COLUMN disk_id INTEGER", "ALTER TABLE shares ADD COLUMN max_dl INTEGER", "ALTER TABLE shares ADD COLUMN dl_count INTEGER DEFAULT 0"]) try { db.exec(q); } catch { }
 
   // UUID permanente por usuario (v4). Se genera solo al crear la cuenta y nunca cambia.
   const UUID = "lower(hex(randomblob(4))||'-'||hex(randomblob(2))||'-4'||substr(hex(randomblob(2)),2)||'-'||substr('89ab',abs(random())%4+1,1)||substr(hex(randomblob(2)),2)||'-'||hex(randomblob(6)))";

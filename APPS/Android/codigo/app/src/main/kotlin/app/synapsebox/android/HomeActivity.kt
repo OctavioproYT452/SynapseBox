@@ -61,6 +61,8 @@ class HomeActivity : SecureActivity() {
         val files = body()
         tileRow(files, tl(R.drawable.ic_upload, "Subir archivos") { pick.launch("*/*") }, tl(R.drawable.ic_folder, "Mis archivos") { startActivity(Intent(this, MainActivity::class.java)) })
         tileRow(files, tl(R.drawable.ic_search, "Explorar") { startActivity(Intent(this, ExploreActivity::class.java)) }, tl(R.drawable.ic_eye, "Abrir en el navegador") { Browse.open(this, Prefs.server + "/panel.html") })
+        tileRow(files, tl(R.drawable.ic_trash, "Papelera") { startActivity(Intent(this, TrashActivity::class.java)) }, tl(R.drawable.ic_upload, "Enlaces") { startActivity(Intent(this, SharesActivity::class.java)) })
+        tileRow(files, tl(R.drawable.ic_grid, "Almacenamiento") { startActivity(Intent(this, StatsActivity::class.java)) }, tl(R.drawable.ic_file, "Notas") { startActivity(Intent(this, NotesActivity::class.java)) })
         label(files, "Explorar busca por nombre y filtra por tipo, recientes o carpetas vacías.", 13f, alpha = .65f, top = 14)
 
         // Sincronización
@@ -77,6 +79,7 @@ class HomeActivity : SecureActivity() {
         val set = body()
         tileRow(set, tl(R.drawable.ic_grid, "Más funciones") { startActivity(Intent(this, ExtrasActivity::class.java)) }, tl(R.drawable.ic_palette, "Apariencia") { startActivity(Intent(this, AppearanceActivity::class.java)) })
         tileRow(set, tl(R.drawable.ic_shield, "Seguridad") { startActivity(Intent(this, SecurityActivity::class.java)) }, tl(R.drawable.ic_update, "Actualizaciones") { startActivity(Intent(this, UpdateActivity::class.java)) })
+        tileRow(set, tl(R.drawable.ic_users, "Actividad de la cuenta") { startActivity(Intent(this, LoginsActivity::class.java)) })
         section(set, "Cuenta")
         val c3 = card(set)
         srvInfo = label(c3, "", 12f, alpha = .65f)

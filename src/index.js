@@ -60,6 +60,7 @@ app.use(require("./routes/themes"));
 app.use(require("./routes/tmedia"));
 app.use(require("./routes/explore"));
 app.use(require("./routes/enterprise"));
+app.use(require("./routes/notes"));
 app.use(require("./routes/webdav"));
 app.use(require("./routes/office"));
 

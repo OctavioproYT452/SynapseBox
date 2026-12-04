@@ -1,7 +1,7 @@
 // Páginas públicas de enlaces compartidos: /s/<token> (sin iniciar sesión).
 const router = require("express").Router();
 const fs = require("fs"), path = require("path");
-const { get, now, verify } = require("../db");
+const { get, run, now, verify } = require("../db");
 const { sha, esc, cookies } = require("../lib/utils");
 const { safe } = require("../lib/paths");
 const { HOSTING } = require("../config");
@@ -31,10 +31,17 @@ router.post("/s/:token/unlock", (req, res) => {
   res.set("Set-Cookie", `fc_s_${tk}=${sha(s.pw + tk)}; HttpOnly; SameSite=Lax; Path=/s/${tk}; Max-Age=86400${req.secure ? "; Secure" : ""}`);
   res.redirect(back);
 });
+// Límite de descargas: cuenta solo descargas reales (dl=1; en las peticiones por rangos solo la primera parte) y corta al llegar al tope
+function gate(req, res, s) {
+  if (s.max_dl && (s.dl_count || 0) >= s.max_dl) { res.status(410).send("Este enlace ya alcanzó su límite de descargas."); return false; }
+  if (!req.headers.range || /^bytes=0-/.test(req.headers.range)) run("UPDATE shares SET dl_count=IFNULL(dl_count,0)+1 WHERE token=?", s.token);
+  return true;
+}
 router.get("/s/:token/raw", (req, res) => {
   const c = shareCtx(req);
   if (!c || fs.statSync(c.full).isDirectory()) return res.sendStatus(404);
   if (!unlocked(req, c.s)) return res.sendStatus(403);
+  if (req.query.dl && !gate(req, res, c.s)) return;
   serve(res, c.full, req.query.dl);
 });
 router.get("/s/:token/convert", async (req, res) => { // vista previa de documentos de Office como PDF (si hay LibreOffice)
@@ -47,6 +54,7 @@ router.get("/s/:token/zip", async (req, res) => {
   const c = shareCtx(req);
   if (!c || !fs.statSync(c.full).isDirectory()) return res.sendStatus(404);
   if (!unlocked(req, c.s)) return res.sendStatus(403);
+  if (!gate(req, res, c.s)) return;
   try { await zipTo(res, [{ abs: c.full, name: path.basename(c.full) }], path.basename(c.full)); } catch (e) { res.status(400).send(e.message); }
 });
 router.get("/s/:token", (req, res) => {

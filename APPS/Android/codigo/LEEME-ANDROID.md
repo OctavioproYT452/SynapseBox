@@ -22,6 +22,14 @@ Necesita un servidor SynapseBox **2.24.1 o superior** (trae la API de sincroniza
 - **Acceso a todos los archivos:** Android 11+ → permiso «Acceso a todos los archivos»; Android 7–10 → permiso de almacenamiento. Sin él no se puede sincronizar una carpeta elegida libremente.
 - **Seguridad:** el token se guarda cifrado con el Android Keystore (AES-GCM); admite 2FA; avisa si usas `http://`.
 
+## Novedades 1.10.0
+
+- **Papelera:** ver lo borrado en el servidor, restaurar, eliminar para siempre o vaciar (Archivos → Papelera).
+- **Enlaces:** lista de tus enlaces compartidos con caducidad, contraseña y **descargas hechas / límite**; copiar, compartir, editar caducidad y límite, reiniciar el contador, revocar y **crear enlaces nuevos** (límites y edición necesitan servidor 2.29).
+- **Almacenamiento:** reparto del espacio por tipo, carpetas que más pesan y archivos antiguos; además, **limpiar la caché de la app** (función local).
+- **Notas:** notas rápidas guardadas en tu servidor (crear, editar, fijar, buscar, copiar, compartir, eliminar). Servidor 2.29.
+- **Actividad de la cuenta (Ajustes):** historial de accesos correctos y fallidos con IP y dispositivo. Servidor 2.29.
+
 ## Novedades 1.9.0
 
 - **Barra inferior de navegación** con burbuja flotante que se desliza hasta la pestaña elegida (con los colores de Apariencia). Las secciones ya no están todas en la pantalla principal:

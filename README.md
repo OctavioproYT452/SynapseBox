@@ -11,7 +11,7 @@ Sube, organiza, edita y comparte archivos desde cualquier dispositivo, con usuar
 
 </div>
 
-> **Versión 2.28.0.** Qué ha cambiado en esta versión: consulta [RELEASE.md](RELEASE.md).
+> **Versión 2.29.0.** Qué ha cambiado en esta versión: consulta [RELEASE.md](RELEASE.md).
 >
 > **Apps:** [Android](#app-de-android) · [Windows](#app-de-windows-escritorio) · [Linux](#app-de-linux-escritorio) — sincronizan una carpeta con tu SynapseBox; las de escritorio traen además el comando `sbox` para la terminal.
 
@@ -272,6 +272,14 @@ El servidor incluye, sin configuración previa, una página pública `/legal.htm
 - En **Admin → Empresa → Información legal** indica el **operador** (responsable de los datos) y un **contacto**; se muestran en la política y en Contacto. `GET /api/legal` (pública) devuelve `{operator, contact, version, updated}`.
 - Los textos son una **plantilla general** que describe lo que hace SynapseBox (datos de cuenta, IP y sesiones, cookie `fc_sid`, registro de auditoría, servicios opcionales como IA, Discord y webhooks). **No es asesoría legal**: revísala y adáptala a tu caso y legislación editando `public/legal.html`.
 
+### Enlaces con límite, notas e historial de accesos (2.29.0)
+
+- **Límite de descargas en enlaces compartidos:** al crear un enlace (`POST /api/share`) puedes enviar `max_downloads`; al llegar al tope el enlace responde `410`. Solo cuentan las descargas reales (`dl=1` y el ZIP de carpetas; en peticiones por rangos solo la primera parte). `POST /api/share/update` cambia `days` (0 = sin caducidad), `max_downloads` (0 = sin límite), `password` (vacía la quita) y `reset_count`.
+- **`GET /api/shares` mejorado:** ya no devuelve el hash de la contraseña; devuelve `locked`, `url`, `expired`, `max_dl` y `dl_count`.
+- **Notas rápidas:** `GET /api/notes?q=`, `POST /api/notes` (`title`, `body`, `pinned`), `POST /api/notes/:id` y `DELETE /api/notes/:id`. Hasta 500 notas de 50 000 caracteres por usuario.
+- **Historial de accesos:** `GET /api/security/logins?limit=` devuelve los últimos inicios de sesión correctos y fallidos (fecha, IP, dispositivo); se guardan 180 días y 200 por usuario.
+- `GET /api/client/info`: `api` sube a 5 y anuncia `notes`, `logins` y `share-limits`.
+
 ### Limpieza de espacio
 
 Botón **Limpieza** de la barra del panel (o del menú de usuario): analiza tu carpeta y muestra los **25 archivos más grandes** y los **duplicados** (mismo contenido, comprobado con SHA-256, no solo el nombre), con el espacio que sobra. Cada archivo tiene un botón para moverlo a la papelera. Revisa hasta 30 000 archivos; si tienes más, avisa de que el análisis es parcial. Ruta: `GET /api/cleanup`.
@@ -419,7 +427,7 @@ En **Admin → IA → Anuncios** el administrador decide, para el asistente del 
 - La versión instalada está en `data/version.json`:
 
   ```json
-  { "version": "2.28.0" }
+  { "version": "2.29.0" }
   ```
 
 - Cada 2 minutos el servidor lee ese archivo local y lo compara con el `data/version.json` publicado en GitHub. Si el de GitHub es más nuevo (se comparan los números: `2.10` es mayor que `2.9`), los **administradores** ven un aviso de nueva versión con instrucciones para actualizar.
@@ -791,11 +799,11 @@ Además de la cookie del navegador, la API admite un **token de sesión** equiva
 El token caduca según la duración de sesión de **Admin → Avanzado** (1-90 días), se guarda solo como hash en el servidor y debe almacenarse en el almacén seguro del sistema (Keystore de Android, Credential Locker/DPAPI de Windows, Secret Service/libsecret en Linux).
 
 ### App de Android
-> **1.9.0:** barra de navegación inferior con burbuja (Inicio, Archivos, Sync, Admin solo para administradores y Ajustes). **1.8.0:** todos los menús rediseñados, tema oscuro por defecto y pantalla *Explorar* (buscar y filtrar por tipo, recientes, carpetas vacías; los filtros por tipo y carpetas vacías necesitan servidor 2.26+). **1.7.0-1.7.1:** nuevo diseño de Inicio con mosaicos y, solo para **administradores**, el gestor *Archivos de usuarios*: lista los usuarios y permite ver, descargar y eliminar sus archivos y carpetas (sin crear, modificar ni renombrar; lo borrado va a la papelera del usuario). Usa `/api/admin/files`, `/api/admin/file` y `/api/admin/delete-file`.  La 1.7.1 corrige la notificación de sincronización, que ahora se actualiza en tiempo real con el archivo y su porcentaje.
+> **1.10.0:** pantallas de Papelera, Enlaces (con límite de descargas), Almacenamiento (y limpiar caché), Notas y Actividad de la cuenta. **1.9.0:** barra de navegación inferior con burbuja (Inicio, Archivos, Sync, Admin solo para administradores y Ajustes). **1.8.0:** todos los menús rediseñados, tema oscuro por defecto y pantalla *Explorar* (buscar y filtrar por tipo, recientes, carpetas vacías; los filtros por tipo y carpetas vacías necesitan servidor 2.26+). **1.7.0-1.7.1:** nuevo diseño de Inicio con mosaicos y, solo para **administradores**, el gestor *Archivos de usuarios*: lista los usuarios y permite ver, descargar y eliminar sus archivos y carpetas (sin crear, modificar ni renombrar; lo borrado va a la papelera del usuario). Usa `/api/admin/files`, `/api/admin/file` y `/api/admin/delete-file`.  La 1.7.1 corrige la notificación de sincronización, que ahora se actualiza en tiempo real con el archivo y su porcentaje.
 
 App para Android 7.0 y posteriores (incluido Android 16), con servidor SynapseBox **2.24.1 o superior**. Configuración inicial del servidor (URL, búsqueda en la red local o IP y puerto), inicio de sesión con 2FA y registro, **panel web completo dentro de la app**, subida de archivos (también desde *Compartir* de otras apps), **sincronización de una carpeta** en segundo plano (bidireccional, solo subir o solo bajar; copia inicial o solo cambios; nuevos, modificados, borrados y carpetas por separado; exclusiones y tamaño máximo), compatibilidad con ngrok, **Apariencia** (temas claro/oscuro/AMOLED, color de acento, esquinas), **Seguridad** (bloqueo con el PIN o la huella del teléfono, ocultar contenido, solo HTTPS, sesiones, contraseña) y **Más funciones** (registro de actividad, pausa, diagnóstico). El token se guarda cifrado con el Keystore de Android.
 
-**Dónde está:** [`APPS/Android`](https://github.com/OctavioproYT452/SynapseBox/tree/main/APPS/Android) (versión actual: [`SynapseBox-v1.9.0.apk`](https://github.com/OctavioproYT452/SynapseBox/blob/main/APPS/Android/SynapseBox-v1.9.0.apk)).
+**Dónde está:** [`APPS/Android`](https://github.com/OctavioproYT452/SynapseBox/tree/main/APPS/Android) (versión actual: [`SynapseBox-v1.10.0.apk`](https://github.com/OctavioproYT452/SynapseBox/blob/main/APPS/Android/SynapseBox-v1.10.0.apk)).
 
 **Instalar**
 1. Abre en el teléfono el enlace del APK (o la carpeta `APPS/Android` y elige el `SynapseBox-vX.Y.Z.apk` de versión más alta) y descárgalo con el botón de descarga de GitHub.
@@ -928,6 +936,9 @@ Todas las rutas `/api/*` devuelven JSON y requieren sesión, salvo `login`, `reg
 | `GET` / `POST` / `DELETE` | `/api/theme-media`, `/tm/<uuid>/<archivo>` | Medios del tema (carpeta *Temas*): listar, subir, borrar y servir. |
 | `GET` | `/api/convert` | Convierte un documento de Office a PDF con LibreOffice para la vista previa (501 si no está instalado). |
 | `GET` / `POST` | `/api/webdav`, `/api/webdav/enable`, `/api/webdav/disable` | Estado, activación (pide la contraseña y devuelve la clave una sola vez) y desactivación del acceso WebDAV. |
+| `POST` | `/api/share/update` | Cambia caducidad, límite de descargas, contraseña o reinicia el contador de un enlace propio (2.29.0). |
+| `GET` / `POST` / `DELETE` | `/api/notes`, `/api/notes/:id` | Notas rápidas del usuario (2.29.0). |
+| `GET` | `/api/security/logins` | Historial de mis inicios de sesión (2.29.0). |
 | `GET` | `/api/legal` | Pública: operador, contacto, versión y fecha de la política (página legal). |
 | `GET` / `POST` | `/api/admin/enterprise` | Admin. Lee/guarda `{pw_complex, admin_ip_allow, webhook_url, webhook_regen, legal_operator, legal_contact}`; devuelve `new_secret` solo al crear o regenerar el secreto. |
 | `POST` | `/api/admin/enterprise/webhook-test` | Admin. Envía un evento `test` al webhook. |
