@@ -55,6 +55,16 @@ La app mira la carpeta **`APPS/Linux/dist`** de la rama `main` de `OctavioproYT4
 
 `./uninstall.sh` (añade `--purge` para borrar también ajustes y estado; tus archivos no se tocan).
 
+## Novedades 1.6.0
+
+Paridad con la app de Android 1.10.0. Nueva página **Herramientas** (y cuatro mosaicos en Inicio) con:
+- **Papelera:** ver, restaurar, eliminar para siempre o vaciar la papelera del servidor.
+- **Enlaces:** lista con caducidad, contraseña y descargas hechas/límite; copiar, abrir, editar caducidad y límite, reiniciar contador, revocar y crear enlaces nuevos (límite y edición: servidor 2.29).
+- **Almacenamiento:** reparto por tipo, carpetas que más pesan y archivos antiguos.
+- **Notas** del servidor: crear, editar, fijar, buscar, copiar y eliminar (servidor 2.29).
+- **Actividad de la cuenta:** accesos correctos y fallidos con IP y dispositivo (servidor 2.29).
+- En `sbox`: `shares`, `share --max`, `stats`, `notes`, `logins` y `trash delete`.
+
 ## Novedades 1.5.0
 
 - **Instalador automático `synapsebox-installer.sh`:** detecta tu SO, instala dependencias (sudo solo si hace falta), clona, compila e instala, con una interfaz de terminal en los colores de la app de Android.

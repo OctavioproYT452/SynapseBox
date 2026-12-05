@@ -34,7 +34,7 @@ enum Msg {
 }
 
 #[derive(PartialEq, Clone, Copy)]
-enum Page { Home, Sync, Admin, Explore, Updates, Account }
+enum Page { Home, Sync, Admin, Explore, Tools, Updates, Account }
 
 struct Gui {
     cfg: Config, cfg_t: Instant, status: Status, status_t: Instant, page: Page,
@@ -53,6 +53,7 @@ struct Gui {
     // administración (solo cuentas admin)
     is_admin: bool, adm_asked: bool, adm_loaded: bool, adm_busy: bool, adm_users: Vec<AdminUser>, adm_user: Option<String>, adm_path: String,
     adm_items: Vec<api::Entry>, adm_filter: String, adm_msg: Option<(bool, String)>, adm_confirm: Option<(String, String, bool)>,
+    tools: crate::tools::Tools,
     sessions: Vec<Session>, acc_msg: Option<(bool, String)>, pw_cur: String, pw_new: String, pw_new2: String,
 }
 
@@ -112,7 +113,7 @@ fn icon(ui: &mut egui::Ui, name: &str, tint: Option<Color32>) {
     ui.add(egui::Image::new(icon_src(name)).tint(c).fit_to_exact_size(egui::vec2(16.0, 16.0)));
 }
 /// Fila con icono y texto de color (estado correcto/aviso/error).
-fn note(ui: &mut egui::Ui, kind: &str, text: &str) {
+pub(crate) fn note(ui: &mut egui::Ui, kind: &str, text: &str) {
     let (ic, col) = match kind { "ok" => ("check", GREEN), "warn" => ("warn", AMBER), "err" => ("error", RED), "on" => ("dot-on", GREEN), _ => ("dot-off", ui.visuals().weak_text_color()) };
     ui.horizontal_wrapped(|ui| { icon(ui, ic, Some(col)); ui.label(RichText::new(text).color(col)); });
 }
@@ -163,14 +164,14 @@ pub fn card(ui: &mut egui::Ui, title: &str, add: impl FnOnce(&mut egui::Ui)) {
     });
     ui.add_space(10.0);
 }
-fn open(target: &str) { let _ = Command::new("explorer").arg(target).spawn(); }
-fn fmt_bytes(b: i64) -> String {
+pub(crate) fn open(target: &str) { let _ = Command::new("explorer").arg(target).spawn(); }
+pub(crate) fn fmt_bytes(b: i64) -> String {
     if b < 1024 { return format!("{} B", b) }
     let u = ["KB", "MB", "GB", "TB"]; let mut v = b as f64 / 1024.0; let mut i = 0;
     while v >= 1024.0 && i < u.len() - 1 { v /= 1024.0; i += 1; }
     format!("{:.1} {}", v, u[i])
 }
-fn ago(ms: i64) -> String { if ms <= 0 { return "nunca".into() } let s = (config::now_ms() - ms) / 1000; if s < 60 { "hace unos segundos".into() } else if s < 3600 { format!("hace {} min", s / 60) } else if s < 86400 { format!("hace {} h", s / 3600) } else { format!("hace {} días", s / 86400) } }
+pub(crate) fn ago(ms: i64) -> String { if ms <= 0 { return "nunca".into() } let s = (config::now_ms() - ms) / 1000; if s < 60 { "hace unos segundos".into() } else if s < 3600 { format!("hace {} min", s / 60) } else if s < 86400 { format!("hace {} h", s / 3600) } else { format!("hace {} días", s / 86400) } }
 
 const MODES: [(&str, &str); 3] = [("two_way", "Bidireccional"), ("upload", "Solo subir (PC → nube)"), ("download", "Solo bajar (nube → PC)")];
 const STRATS: [(&str, &str); 3] = [("full_then_changes", "Copiar todo lo actual y luego los cambios"), ("initial_only", "Solo copiar lo actual una vez y detenerse"), ("changes_only", "Solo los cambios desde ahora")];
@@ -195,7 +196,7 @@ impl Gui {
             checking: false, check: None, upd_log: vec![], installing: false, installed_ok: false,
             is_admin: false, adm_asked: false, adm_loaded: false, adm_busy: false, adm_users: vec![], adm_user: None, adm_path: String::new(),
             adm_items: vec![], adm_filter: String::new(), adm_msg: None, adm_confirm: None,
-            sessions: vec![], acc_msg: None, pw_cur: String::new(), pw_new: String::new(), pw_new2: String::new(),
+            tools: crate::tools::Tools::new(), sessions: vec![], acc_msg: None, pw_cur: String::new(), pw_new: String::new(), pw_new2: String::new(),
         }
     }
     fn reload(&mut self) { self.cfg = Config::load(); self.cfg_t = Instant::now(); }
@@ -465,6 +466,12 @@ impl Gui {
             if tile(ui, "search", "Explorar", tw) { self.page = Page::Explore; self.exp_items.clear(); self.exp_msg = None; }
             if tile(ui, "home", "Panel web", tw) { open(&format!("{}/panel.html", self.cfg.server)); }
         });
+        ui.horizontal(|ui| {
+            use crate::tools::Tab;
+            for (ic, t, tab) in [("folder", "Papelera", Tab::Trash), ("upload", "Enlaces", Tab::Shares), ("search", "Almacenamiento", Tab::Stats), ("account", "Notas", Tab::Notes)] {
+                if tile(ui, ic, t, tw) { self.tools.open(tab); self.page = Page::Tools; }
+            }
+        });
         ui.add_space(6.0);
         let usage = self.usage;
         let (server, user) = (self.cfg.server.clone(), self.cfg.username.clone());
@@ -695,7 +702,7 @@ impl eframe::App for Gui {
             ui.add_space(14.0);
             let mut nav = vec![(Page::Home, "home", "Inicio"), (Page::Sync, "sync", "Sincronización")];
             if self.is_admin { nav.push((Page::Admin, "folder", "Archivos de usuarios")); }
-            nav.insert(2, (Page::Explore, "search", "Explorar"));
+            nav.insert(2, (Page::Explore, "search", "Explorar")); nav.insert(3, (Page::Tools, "folder", "Herramientas"));
             nav.push((Page::Updates, "update", "Actualizaciones")); nav.push((Page::Account, "account", "Cuenta"));
             for (p, ic, t) in nav {
                 ui.horizontal(|ui| {
@@ -711,6 +718,7 @@ impl eframe::App for Gui {
                 Page::Sync => self.sync_ui(ui, ctx),
                 Page::Admin => self.admin_ui(ui, ctx),
                 Page::Explore => self.explore_ui(ui, ctx),
+                Page::Tools => { let (sv, tk) = (self.cfg.server.clone(), self.cfg.token.clone()); self.tools.ui(ui, ctx, &sv, &tk) }
                 Page::Updates => self.updates_ui(ui, ctx),
                 Page::Account => self.account_ui(ui, ctx),
             });

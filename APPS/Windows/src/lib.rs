@@ -8,4 +8,5 @@ pub mod runner;
 pub mod serverinst;
 pub mod sync;
 pub mod timefmt;
+pub mod tools;
 pub mod update;

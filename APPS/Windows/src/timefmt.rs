@@ -14,3 +14,10 @@ pub fn stamp(with_time: bool) -> String {
     let (y, m, d) = civil(s.div_euclid(86400)); let t = s.rem_euclid(86400);
     if with_time { format!("{:04}{:02}{:02}-{:02}{:02}{:02}", y, m, d, t / 3600, (t % 3600) / 60, t % 60) } else { format!("{:04}{:02}{:02}", y, m, d) }
 }
+
+/// "aaaa-mm-dd HH:MM" en UTC a partir de milisegundos desde 1970.
+pub fn datetime(ms: i64) -> String {
+    if ms <= 0 { return "—".into() }
+    let s = ms / 1000; let (y, m, d) = civil(s.div_euclid(86400)); let t = s.rem_euclid(86400);
+    format!("{:04}-{:02}-{:02} {:02}:{:02} UTC", y, m, d, t / 3600, (t % 3600) / 60)
+}

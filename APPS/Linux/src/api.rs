@@ -273,3 +273,65 @@ impl Api {
         self.post(&format!("api/sync/upload/{}/commit", id), &json!({"sha256": sha}), true).map(|_| ())
     }
 }
+
+// ---------- Paridad con Android 1.10.0: papelera completa, enlaces con límite, estadísticas, notas y actividad de la cuenta ----------
+#[derive(Clone)] pub struct TrashItem { pub id: String, pub name: String, pub path: String, pub is_dir: bool, pub size: i64, pub deleted_at: i64 }
+#[derive(Clone)] pub struct ShareLink { pub token: String, pub path: String, pub is_dir: bool, pub expires_at: i64, pub locked: bool, pub max_dl: i64, pub dl_count: i64, pub url: String, pub expired: bool }
+#[derive(Clone, Default)] pub struct Stats { pub types: Vec<(String, i64, i64)>, pub dirs: Vec<(String, i64)>, pub old_count: i64, pub old_bytes: i64, pub partial: bool, pub scanned: i64 }
+#[derive(Clone)] pub struct Note { pub id: i64, pub title: String, pub body: String, pub pinned: bool, pub updated_at: i64 }
+#[derive(Clone)] pub struct LoginEntry { pub ts: i64, pub ip: String, pub ua: String, pub ok: bool }
+
+/// ¿El servidor es demasiado antiguo para esta función? (404/405)
+pub fn old_server(e: &Fail) -> bool { matches!(e, Fail::Api(404, _) | Fail::Api(405, _)) }
+fn arr(j: &Value, k: &str) -> Vec<Value> { j[k].as_array().cloned().unwrap_or_default() }
+fn s(o: &Value, k: &str) -> String { o[k].as_str().unwrap_or("").to_string() }
+
+impl Api {
+    /// (elementos, papelera activada, días de retención, bytes ocupados)
+    pub fn trash_items(&self) -> R<(Vec<TrashItem>, bool, i64, i64)> {
+        let j = self.get("api/trash", &[])?;
+        let v = arr(&j, "items").iter().map(|o| TrashItem { id: o["id"].to_string().trim_matches('"').to_string(), name: s(o, "name"), path: s(o, "path"), is_dir: o["isDir"].as_bool().unwrap_or(false), size: o["size"].as_i64().unwrap_or(0), deleted_at: o["deleted_at"].as_i64().unwrap_or(0) }).collect();
+        Ok((v, j["enabled"].as_bool().unwrap_or(true), j["days"].as_i64().unwrap_or(0), j["bytes"].as_i64().unwrap_or(0)))
+    }
+    pub fn trash_delete(&self, id: &str) -> R<()> { self.post("api/trash/delete", &json!({"id": id}), true).map(|_| ()) }
+
+    pub fn shares(&self) -> R<Vec<ShareLink>> {
+        let j = self.get("api/shares", &[])?;
+        Ok(arr(&j, "shares").iter().map(|o| { let t = s(o, "token"); ShareLink { url: { let u = s(o, "url"); if u.is_empty() { format!("{}/s/{}", self.server, t) } else { u } }, token: t, path: s(o, "path"), is_dir: o["is_dir"].as_i64().unwrap_or(0) == 1,
+            expires_at: o["expires_at"].as_i64().unwrap_or(0), locked: o["locked"].as_bool().unwrap_or(false), max_dl: o["max_dl"].as_i64().unwrap_or(0), dl_count: o["dl_count"].as_i64().unwrap_or(0), expired: o["expired"].as_bool().unwrap_or(false) } }).collect())
+    }
+    pub fn share_revoke(&self, token: &str) -> R<()> { self.post("api/share/revoke", &json!({"token": token}), true).map(|_| ()) }
+    /// Cambia caducidad (días desde hoy, 0 = sin caducidad) y límite de descargas (0 = sin límite). Servidor 2.29+.
+    pub fn share_update(&self, token: &str, days: i64, max_downloads: i64, reset_count: bool) -> R<()> {
+        self.post("api/share/update", &json!({"token": token, "days": days, "max_downloads": max_downloads, "reset_count": reset_count}), true).map(|_| ())
+    }
+    pub fn share_ex(&self, path: &str, days: i64, password: &str, max_downloads: i64) -> R<String> {
+        let mut b = json!({"path": path, "days": days, "max_downloads": max_downloads}); if !password.is_empty() { b["password"] = json!(password); }
+        Ok(self.post("api/share", &b, true)?["url"].as_str().unwrap_or("").to_string())
+    }
+
+    pub fn stats(&self) -> R<Stats> {
+        let j = self.get("api/stats", &[])?;
+        Ok(Stats {
+            types: arr(&j, "types").iter().map(|o| (s(o, "type"), o["count"].as_i64().unwrap_or(0), o["bytes"].as_i64().unwrap_or(0))).collect(),
+            dirs: arr(&j, "dirs").iter().map(|o| (if o["path"].is_string() { s(o, "path") } else { s(o, "name") }, o["bytes"].as_i64().unwrap_or(0))).collect(),
+            old_count: j["oldCount"].as_i64().unwrap_or(0), old_bytes: j["oldBytes"].as_i64().unwrap_or(0), partial: j["partial"].as_bool().unwrap_or(false), scanned: j["scanned"].as_i64().unwrap_or(0),
+        })
+    }
+
+    pub fn notes(&self, q: &str) -> R<Vec<Note>> {
+        let j = if q.trim().is_empty() { self.get("api/notes", &[])? } else { self.get("api/notes", &[("q", q.trim())])? };
+        Ok(arr(&j, "notes").iter().map(|o| Note { id: o["id"].as_i64().unwrap_or(0), title: s(o, "title"), body: s(o, "body"), pinned: o["pinned"].as_bool().unwrap_or(false), updated_at: o["updated_at"].as_i64().unwrap_or(0) }).collect())
+    }
+    /// id = 0 crea una nota nueva.
+    pub fn note_save(&self, id: i64, title: &str, body: &str, pinned: bool) -> R<()> {
+        let b = json!({"title": title, "body": body, "pinned": pinned});
+        self.post(&if id == 0 { "api/notes".to_string() } else { format!("api/notes/{}", id) }, &b, true).map(|_| ())
+    }
+    pub fn note_delete(&self, id: i64) -> R<()> { self.send(self.rb(Method::DELETE, &format!("api/notes/{}", id), true), true).map(|_| ()) }
+
+    pub fn logins(&self) -> R<Vec<LoginEntry>> {
+        let j = self.get("api/security/logins", &[])?;
+        Ok(arr(&j, "items").iter().map(|o| LoginEntry { ts: o["ts"].as_i64().unwrap_or(0), ip: s(o, "ip"), ua: s(o, "ua"), ok: o["ok"].as_bool().unwrap_or(true) }).collect())
+    }
+}

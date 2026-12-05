@@ -14,7 +14,7 @@ Se compila **desde Debian 13 con solo la terminal** (compilación cruzada con mi
 git clone --depth 1 https://github.com/OctavioproYT452/SynapseBox.git
 cd SynapseBox/APPS/Windows
 ./build-windows.sh
-# (o, con el zip que recibiste: unzip SynapseBox-Windows_1.4.0.zip && cd windows && ./build-windows.sh)
+# (o, con el zip que recibiste: unzip SynapseBox-Windows_1.5.0.zip && cd windows && ./build-windows.sh)
 ```
 
 El script hace, por ti, esto (puedes copiarlo a mano si prefieres):
@@ -35,13 +35,13 @@ cargo build --release
 #    → target/x86_64-pc-windows-gnu/release/synapsebox.exe  y  sbox.exe
 ```
 
-Al terminar, `dist/SynapseBox-Windows-v1.4.0.zip` contiene **`SynapseBox-Setup.exe`** (el instalador, con `synapsebox.exe` y `sbox.exe` dentro) y este archivo. Opciones: `--skip-deps` y `--debug`. El instalador se compila en un segundo paso (feature `installer`) con los dos programas ya compilados.
+Al terminar, `dist/SynapseBox-Windows-v1.5.0.zip` contiene **`SynapseBox-Setup.exe`** (el instalador, con `synapsebox.exe` y `sbox.exe` dentro) y este archivo. Opciones: `--skip-deps` y `--debug`. El instalador se compila en un segundo paso (feature `installer`) con los dos programas ya compilados.
 
 Si algo falla, copia el error tal cual (las últimas 30 líneas de `cargo build`) para corregirlo.
 
 ## Instalar en Windows
 
-1. Copia `dist/SynapseBox-Windows-v1.4.0.zip` a tu PC con Windows, descomprímelo y ejecuta **`SynapseBox-Setup.exe`** (es el programa principal).
+1. Copia `dist/SynapseBox-Windows-v1.5.0.zip` a tu PC con Windows, descomprímelo y ejecuta **`SynapseBox-Setup.exe`** (es el programa principal).
 2. El asistente (mismo diseño oscuro que la app de Android) instala **`synapsebox.exe`** y **`sbox.exe`** en `C:\Program Files\SynapseBox`, crea el acceso directo en el menú Inicio (y en el escritorio si quieres), añade `sbox` al PATH y registra la desinstalación en *Aplicaciones*. Windows pedirá permiso de administrador.
 3. Si no los tienes, marca **Node.js (LTS)** y **Git**: se descargan de internet (con `winget` y, si no existe o falla, directamente de nodejs.org y de la última versión de Git for Windows en GitHub) y se instalan en silencio. Son los que necesita «Instalar SynapseBox en este equipo» (opción del inicio de sesión).
 4. Abre **SynapseBox** y escribe la dirección de tu servidor, usuario y contraseña. En una terminal NUEVA: `sbox help`.
@@ -68,6 +68,16 @@ sbox sessions ; sbox passwd ; sbox trash ; sbox search informe ; sbox update ins
 ```
 
 `sbox help` muestra todas las órdenes. Autocompletado en PowerShell: `sbox completion | Out-String | Invoke-Expression` (añádelo a tu `$PROFILE`).
+
+## Novedades 1.5.0
+
+Paridad con la app de Android 1.10.0. Nueva página **Herramientas** (y cuatro mosaicos en Inicio) con:
+- **Papelera:** ver, restaurar, eliminar para siempre o vaciar la papelera del servidor.
+- **Enlaces:** lista con caducidad, contraseña y descargas hechas/límite; copiar, abrir, editar caducidad y límite, reiniciar contador, revocar y crear enlaces nuevos (límite y edición: servidor 2.29).
+- **Almacenamiento:** reparto por tipo, carpetas que más pesan y archivos antiguos.
+- **Notas** del servidor: crear, editar, fijar, buscar, copiar y eliminar (servidor 2.29).
+- **Actividad de la cuenta:** accesos correctos y fallidos con IP y dispositivo (servidor 2.29).
+- En `sbox`: `shares`, `share --max`, `stats`, `notes`, `logins` y `trash delete`.
 
 ## Novedades 1.4.0
 

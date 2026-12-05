@@ -14,6 +14,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+#[path = "ui_tools.rs"]
+mod tools;
+
 thread_local! { static NAV: RefCell<Option<Rc<dyn Fn(&str)>>> = RefCell::new(None); } // cambiar de página desde otras (mosaicos de Inicio)
 static CANCEL: AtomicBool = AtomicBool::new(false);
 static STOP: AtomicBool = AtomicBool::new(false);
@@ -29,6 +32,7 @@ window, .background { background-color: #0f1117; color: #e6e8f0; }
 .brand { font-weight: 800; font-size: 17px; padding: 4px 10px 14px 10px; }
 .nav { border-radius: 12px; padding: 9px 12px; }
 .nav.active { background-color: alpha(#6d7cff, 0.28); font-weight: 700; }
+button.active { background-color: alpha(#6d7cff, 0.45); }
 button { border-radius: 12px; background-image: none; background-color: #20243a; border: 1px solid #2a2f3e; color: #e6e8f0; }
 button:hover { background-color: #2c324e; }
 button.flat { background-color: transparent; border-color: transparent; }
@@ -237,6 +241,7 @@ fn build_main(win: &gtk::ApplicationWindow, root: &gtk::Stack, refreshers: &Rc<R
         ("home", "home", "Inicio", build_home(win, refreshers)),
         ("sync", "sync", "Sincronización", build_sync(win, refreshers)),
         ("explore", "search", "Explorar", build_explore(win)),
+        ("tools", "folder", "Herramientas", tools::build_tools(win)),
         ("admin", "folder", "Archivos de usuarios", build_admin(win, refreshers)),
         ("updates", "update", "Actualizaciones", build_updates(refreshers)),
         ("account", "account", "Cuenta", build_account(root, refreshers)),
@@ -305,6 +310,13 @@ fn build_home(win: &gtk::ApplicationWindow, refreshers: &Rc<RefCell<Vec<Box<dyn 
         b.connect_clicked(move |_| match act { 0 => up.emit_clicked(), 1 => sync_now(), 2 => NAV.with(|n| if let Some(f) = n.borrow().as_ref() { f("explore") }), _ => open(&format!("{}/panel.html", Config::load().server)) });
         tiles.append(&b);
     }
+    let tiles2 = hbox(10); tiles2.set_homogeneous(true); tiles2.set_margin_bottom(12);
+    for (ic, t, tab) in [("folder", "Papelera", 0u8), ("upload", "Enlaces", 1), ("search", "Almacenamiento", 2), ("account", "Notas", 3)] {
+        let b = gtk::Button::new(); b.add_css_class("tile"); let it = IconText::new(ic, t); it.root.set_halign(gtk::Align::Center); b.set_child(Some(&it.root));
+        b.connect_clicked(move |_| { tools::TOOLS.with(|x| if let Some(f) = x.borrow().as_ref() { f(tab) }); NAV.with(|n| if let Some(f) = n.borrow().as_ref() { f("tools") }); });
+        tiles2.append(&b);
+    }
+    body.prepend(&tiles2);
     body.prepend(&tiles);
 
     let c2 = card(Some("Sincronización de carpeta")); c2.set_margin_bottom(12);

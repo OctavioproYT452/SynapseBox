@@ -28,6 +28,12 @@ ARCHIVOS EN SYNAPSEBOX
   download <ruta> [-o destino]            baja un archivo o carpeta
   mkdir <ruta>…      rm <ruta>… [-y]      crea carpetas / borra (a la papelera del servidor)
   mv <origen> <destino>   cp <origen> <carpeta>     mueve, renombra o copia
+  shares [revoke TOKEN | edit TOKEN [--days N] [--max N] [--reset]]   tus enlaces compartidos (límite de descargas: servidor 2.29)
+  share <ruta> [--days N] [--max N] [--password P]   crea un enlace (--max = máximo de descargas)
+  stats                                   en qué se va tu espacio (por tipo, carpetas y archivos antiguos)
+  notes [list|add TÍTULO [-t TEXTO]|show ID|edit ID [--title T] [--text X]|pin ID|unpin ID|rm ID] [-q buscar]   notas del servidor (2.29)
+  logins                                  historial de accesos a tu cuenta (2.29)
+  trash [list|restore ID|delete ID|empty]  papelera del servidor
   share <ruta> [--days N] [--password P]  crea un enlace público
   search <texto>                          busca por nombre
   trash [restore ID | empty [-y]]         papelera del servidor
@@ -185,6 +191,10 @@ pub fn run(argv: Vec<String>) -> i32 {
         "share" | "compartir" => share(rest),
         "search" | "buscar" => search(rest),
         "trash" | "papelera" => trash(rest),
+        "shares" | "enlaces" => shares(rest),
+        "stats" | "almacenamiento" => stats(rest),
+        "notes" | "notas" => notes(rest),
+        "logins" | "accesos" => logins(rest),
         "admin" => admin(rest),
         "recent" | "recientes" => recent(rest),
         "type" | "tipo" => by_type(rest),
@@ -400,10 +410,11 @@ fn cp(args: &[String]) {
     ok(api.copy_to(&ops::clean(from), &ops::clean(to))); println!("Copiado a «{}».", ops::clean(to));
 }
 fn share(args: &[String]) {
-    let a = Args::parse(args, &["days", "password"], &[]); let (_, api) = session();
-    let Some(p) = a.pos.first() else { die("uso: sbox share <ruta> [--days N] [--password P]") };
-    let days = a.get("days").map(|d| d.parse::<u32>().unwrap_or_else(|_| die("--days debe ser un número"))).unwrap_or(0);
-    println!("{}", ok(api.share(&ops::clean(p), days, a.get("password").unwrap_or(""))));
+    let a = Args::parse(args, &["days", "password", "max"], &[]); let (_, api) = session();
+    let Some(p) = a.pos.first() else { die("uso: sbox share <ruta> [--days N] [--max N] [--password P]") };
+    let days = a.get("days").map(|d| d.parse::<i64>().unwrap_or_else(|_| die("--days debe ser un número"))).unwrap_or(0);
+    let max = a.get("max").map(|d| d.parse::<i64>().unwrap_or_else(|_| die("--max debe ser un número"))).unwrap_or(0);
+    println!("{}", ok(api.share_ex(&ops::clean(p), days, a.get("password").unwrap_or(""), max)));
 }
 /// Lista de resultados: `-l` añade tamaño y fecha. Con `--json`, una matriz con name, path, isDir, size, mtime.
 fn show_items(v: Vec<api::Entry>, a: &Args) {
@@ -431,9 +442,70 @@ fn trash(args: &[String]) {
     match a.pos.first().map(|s| s.as_str()) {
         None | Some("list") => for (id, p, size) in ok(api.trash_list()) { println!("{}  {:>10}  {}", id, fmt_bytes(size), p); },
         Some("restore") => { let id = a.pos.get(1).unwrap_or_else(|| die("uso: sbox trash restore <ID>")); println!("Restaurado en: {}", ok(api.trash_restore(id))); }
+        Some("delete") => { let id = a.pos.get(1).unwrap_or_else(|| die("uso: sbox trash delete <ID>")); ok(api.trash_delete(id)); println!("Eliminado para siempre."); }
         Some("empty") => { if !confirm("¿Vaciar la papelera del servidor definitivamente?", a.has("yes")) { println!("Cancelado."); return } println!("Eliminados {} elemento(s).", ok(api.trash_empty())); }
         Some(x) => die(&format!("subcomando desconocido «{}»", x)),
     }
+}
+
+fn need_new<T>(r: R<T>) -> T { match r { Ok(v) => v, Err(e) if api::old_server(&e) => die("tu servidor es antiguo: esta función necesita SynapseBox 2.29 o superior"), Err(e) => die(&e.to_string()) } }
+fn shares(args: &[String]) {
+    let a = Args::parse(args, &["days", "max"], &[]); let (_, api) = session();
+    match a.pos.first().map(|s| s.as_str()) {
+        None | Some("list") => {
+            let v = ok(api.shares()); if v.is_empty() { println!("No tienes enlaces compartidos."); return }
+            for s in v {
+                let exp = if s.expired { "caducado".to_string() } else if s.expires_at > 0 { format!("caduca {}", date(s.expires_at)) } else { "sin caducidad".into() };
+                let dl = if s.max_dl > 0 { format!("{}/{} descargas", s.dl_count, s.max_dl) } else { format!("{} descargas", s.dl_count) };
+                println!("{}  {}\n    {} · {}{}  [{}]", s.url, s.path, exp, dl, if s.locked { " · con contraseña" } else { "" }, s.token);
+            }
+        }
+        Some("revoke") => { let t = a.pos.get(1).unwrap_or_else(|| die("uso: sbox shares revoke TOKEN")); ok(api.share_revoke(t)); println!("Enlace revocado."); }
+        Some("edit") => {
+            let t = a.pos.get(1).unwrap_or_else(|| die("uso: sbox shares edit TOKEN [--days N] [--max N] [--reset]"));
+            let cur = ok(api.shares()).into_iter().find(|s| &s.token == t).unwrap_or_else(|| die("no existe ese enlace"));
+            let days = a.get("days").map(|d| d.parse::<i64>().unwrap_or_else(|_| die("--days debe ser un número")))
+                .unwrap_or(if cur.expires_at > 0 { ((cur.expires_at - config::now_ms()) / 86_400_000).max(1) } else { 0 });
+            let max = a.get("max").map(|d| d.parse::<i64>().unwrap_or_else(|_| die("--max debe ser un número"))).unwrap_or(cur.max_dl);
+            need_new(api.share_update(t, days, max, a.has("reset"))); println!("Enlace actualizado.");
+        }
+        Some(x) => die(&format!("subcomando desconocido «{}»", x)),
+    }
+}
+fn stats(args: &[String]) {
+    let a = Args::parse(args, &[], &[]); let (_, api) = session(); let s = ok(api.stats());
+    if a.has("json") { json_out(&serde_json::json!({"types": s.types.iter().map(|t| serde_json::json!({"type": t.0, "count": t.1, "bytes": t.2})).collect::<Vec<_>>(), "dirs": s.dirs.iter().map(|d| serde_json::json!({"name": d.0, "bytes": d.1})).collect::<Vec<_>>(), "oldCount": s.old_count, "oldBytes": s.old_bytes})); return }
+    let total: i64 = s.types.iter().map(|t| t.2).sum();
+    println!("Total: {} en {} archivos{}", fmt_bytes(total), s.types.iter().map(|t| t.1).sum::<i64>(), if s.partial { " (análisis parcial)" } else { "" });
+    println!("\nPor tipo:"); for (t, n, b) in &s.types { println!("  {:<14} {:>10}  {} archivos", t, fmt_bytes(*b), n); }
+    if !s.dirs.is_empty() { println!("\nCarpetas que más pesan:"); for (p, b) in s.dirs.iter().take(10) { println!("  {:>10}  {}", fmt_bytes(*b), p); } }
+    println!("\nSin tocar hace más de un año: {} archivo(s), {}", s.old_count, fmt_bytes(s.old_bytes));
+}
+fn notes(args: &[String]) {
+    let a = Args::parse(args, &["title", "text", "t", "q"], &[]); let (_, api) = session();
+    let id_of = |i: usize| -> i64 { a.pos.get(i).and_then(|v| v.parse().ok()).unwrap_or_else(|| die("falta el ID de la nota (sbox notes list)")) };
+    let find = |id: i64| need_new(api.notes("")).into_iter().find(|n| n.id == id).unwrap_or_else(|| die("no existe esa nota"));
+    match a.pos.first().map(|s| s.as_str()) {
+        None | Some("list") => {
+            let v = need_new(api.notes(a.get("q").unwrap_or(""))); if v.is_empty() { println!("Sin notas."); return }
+            for n in v { println!("{:>4}  {}{}  {}", n.id, if n.pinned { "* " } else { "" }, if n.title.is_empty() { n.body.lines().next().unwrap_or("").chars().take(60).collect::<String>() } else { n.title.clone() }, date(n.updated_at)); }
+        }
+        Some("show") => { let n = find(id_of(1)); println!("{}\n\n{}", n.title, n.body); }
+        Some("add") => {
+            let title = a.pos.get(1).cloned().unwrap_or_default(); let body = a.get("text").or(a.get("t")).map(|s| s.to_string()).unwrap_or_else(|| { if std::io::stdin().is_terminal() { String::new() } else { let mut b = String::new(); let _ = std::io::Read::read_to_string(&mut std::io::stdin(), &mut b); b } });
+            need_new(api.note_save(0, &title, &body, false)); println!("Nota creada.");
+        }
+        Some("edit") => { let n = find(id_of(1)); need_new(api.note_save(n.id, a.get("title").unwrap_or(&n.title), a.get("text").unwrap_or(&n.body), n.pinned)); println!("Nota guardada."); }
+        Some(c @ ("pin" | "unpin")) => { let n = find(id_of(1)); need_new(api.note_save(n.id, &n.title, &n.body, c == "pin")); println!("{}", if c == "pin" { "Nota fijada." } else { "Nota desfijada." }); }
+        Some("rm") | Some("delete") => { need_new(api.note_delete(id_of(1))); println!("Nota eliminada."); }
+        Some(x) => die(&format!("subcomando desconocido «{}»", x)),
+    }
+}
+fn logins(args: &[String]) {
+    let a = Args::parse(args, &[], &[]); let (_, api) = session(); let v = need_new(api.logins());
+    if a.has("json") { json_out(&serde_json::Value::Array(v.iter().map(|l| serde_json::json!({"ts": l.ts, "ip": l.ip, "ua": l.ua, "ok": l.ok})).collect())); return }
+    if v.is_empty() { println!("Todavía no hay accesos registrados."); return }
+    for l in v { println!("{}  {:<16}  {:<40}  {}", date(l.ts), if l.ok { "correcto" } else { "FALLIDO" }, l.ip, l.ua); }
 }
 
 // ---------- sincronización ----------
