@@ -9,6 +9,7 @@ data/discord-commands/
 data/trash/
 data/plugin-data/
 data/plugins/
+data/tmp/
 .env
 data/users.json.migrado
 

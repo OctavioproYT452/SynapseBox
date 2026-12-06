@@ -77,7 +77,7 @@ const logout = (req, res) => {
 router.post("/api/logout", (req, res) => { logout(req, res); res.json({ success: true }); });
 router.get("/logout", (req, res) => { logout(req, res); res.redirect("/"); });
 
-router.get("/api/session", (req, res) => res.json(req.user ? { logged: true, via: req.viaToken ? "token" : "cookie", user: req.user.username, admin: !!req.user.is_admin, uuid: req.user.uuid, update: req.user.is_admin ? ver.info() : null, registration: false, announcement: setting("announcement") || "", ai: ai.enabled() } : { logged: false, registration: setting("allow_registration") === "1" }));
+router.get("/api/session", (req, res) => res.json(req.user ? { logged: true, via: req.viaToken ? "token" : "cookie", user: req.user.username, admin: !!req.user.is_admin, uuid: req.user.uuid, update: req.user.is_admin ? ver.info() : null, registration: false, announcement: setting("announcement") || "", ai: ai.enabled(), office: require("./office").ready() } : { logged: false, registration: setting("allow_registration") === "1" }));
 
 router.post("/api/username", need, wrap(async (req, res) => {
   confirmPw(req, req.body.password);

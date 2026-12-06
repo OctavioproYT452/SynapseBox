@@ -59,3 +59,8 @@ router.get("/api/convert", need, wrap(async (req, res) => { const sp = await spa
 module.exports = router;
 module.exports.convertToPdf = convertToPdf;
 module.exports.sendPdf = sendPdf;
+module.exports.find = find;
+module.exports.queue = queue;
+module.exports.exec = exec;
+module.exports.ready = () => !!lo; // true solo si ya se detectó LibreOffice (se comprueba al arrancar)
+module.exports.profile = () => pathToFileURL(path.join(CACHE, "profile")).href;

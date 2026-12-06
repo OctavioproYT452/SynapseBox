@@ -63,13 +63,14 @@ app.use(require("./routes/enterprise"));
 app.use(require("./routes/notes"));
 app.use(require("./routes/webdav"));
 app.use(require("./routes/office"));
+app.use(require("./routes/docs"));
 
 // ---------- páginas legales (públicas): /privacidad, /terminos, /cookies, /creditos, /contacto ----------
 for (const k of ["privacidad", "terminos", "cookies", "creditos", "contacto", "seguridad"]) app.get("/" + k, (req, res) => res.redirect("/legal.html#" + k));
 
 // ---------- páginas estáticas protegidas ----------
 app.get(["/", "/index.html"], (req, res, next) => req.user ? res.redirect("/panel.html") : next());
-app.get(["/panel.html", "/themes.html"], (req, res, next) => req.user ? next() : res.redirect("/"));
+app.get(["/panel.html", "/themes.html", "/office.html"], (req, res, next) => req.user ? next() : res.redirect("/"));
 app.use("/admin", (req, res, next) => req.user?.is_admin ? next() : res.redirect("/"));
 app.use(plugins.html); // inyecta los plugins activos en las páginas HTML
 app.get("/api/health", (req, res) => res.json({ ok: true, app: "SynapseBox", version: ver.info().current, uptime: Math.round(process.uptime()), time: Date.now() })); // las apps lo usan para reconocer el servidor al buscarlo en la red local; // para comprobar desde un proxy, PM2 o un monitor que el servidor responde

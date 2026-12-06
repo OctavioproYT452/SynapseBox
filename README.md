@@ -280,6 +280,23 @@ El servidor incluye, sin configuración previa, una página pública `/legal.htm
 - **Historial de accesos:** `GET /api/security/logins?limit=` devuelve los últimos inicios de sesión correctos y fallidos (fecha, IP, dispositivo); se guardan 180 días y 200 por usuario.
 - `GET /api/client/info`: `api` sube a 5 y anuncia `notes`, `logins` y `share-limits`.
 
+### Editor de documentos con LibreOffice (2.30.0)
+
+Si el servidor tiene **LibreOffice** instalado (el mismo que usa la vista previa; ver [Visor de documentos](#visor-de-documentos)), el menú de usuario muestra **Documentos** (`/office.html`). Sin LibreOffice la opción no aparece y las rutas `/api/office/docs*` responden 501.
+
+- **Tres tipos de documento:**
+  - **Texto:** editor enriquecido (estilos, fuentes, tamaño, color, resaltado, listas, alineación, enlaces, imágenes, tablas, buscar y reemplazar, contador de palabras).
+  - **Hoja de cálculo:** cuadrícula con barra de fórmulas, formato negrita, filas y columnas, ordenar y funciones (`SUM AVERAGE MIN MAX COUNT COUNTA PRODUCT ROUND ABS SQRT INT MOD POWER IF AND OR NOT CONCAT LEN UPPER LOWER PI`, operadores `+ - * / ^ & %` y comparaciones).
+  - **Presentación:** diapositivas con título y viñetas, vista previa, duplicar y reordenar.
+- **Autoguardado cada 30 s** (solo si hay cambios; también con **Guardar ahora** o Ctrl+S). Cada documento se guarda en `Documentos/` dentro de la carpeta del usuario: el contenido editable en `Documentos/.sbdocs/<id>.json` y el archivo real (`.docx`, `.xlsx`, `.pptx`, o el formato elegido en el desplegable) generado con LibreOffice después de cada guardado. El espacio que ocupan cuenta en la cuota del usuario.
+- **Exportar** (descargar o guardar una copia en `Documentos/`) a todos los formatos que LibreOffice admite para ese tipo:
+  - Texto: `odt docx doc rtf txt html pdf epub`.
+  - Hoja: `ods xlsx xls csv html pdf`.
+  - Presentación: `odp pptx ppt pdf png jpg svg html`.
+- **Abrir archivos existentes** de tu carpeta (docx, odt, rtf, txt, html, xlsx, ods, csv) para editarlos. Las presentaciones existentes no se abren en el editor, pero se pueden convertir con `/api/office/convert`.
+- **Alcance real:** es un editor propio en el navegador y LibreOffice hace las conversiones; no es LibreOffice completo en pantalla (eso exigiría Collabora Online/OnlyOffice). El formato avanzado de un archivo importado (estilos complejos, macros, gráficos) puede perderse al editarlo. El HTML se limpia antes de convertir (sin scripts ni recursos externos).
+- **API:** `GET /api/office/status`, `GET`/`POST /api/office/docs`, `GET`/`PUT`/`DELETE /api/office/docs/:id`, `GET /api/office/docs/:id/export?format=`, `POST /api/office/docs/:id/save-as`, `POST /api/office/import` y `GET /api/office/convert?path=&format=`. `/api/session` incluye `office` y `/api/client/info` anuncia la característica `documents`.
+
 ### Limpieza de espacio
 
 Botón **Limpieza** de la barra del panel (o del menú de usuario): analiza tu carpeta y muestra los **25 archivos más grandes** y los **duplicados** (mismo contenido, comprobado con SHA-256, no solo el nombre), con el espacio que sobra. Cada archivo tiene un botón para moverlo a la papelera. Revisa hasta 30 000 archivos; si tienes más, avisa de que el análisis es parcial. Ruta: `GET /api/cleanup`.
@@ -720,6 +737,7 @@ Los plugins instalados viven en `data/plugins/` y su estado en `data/plugins-sta
 │   │   ├── collab.js      #   Carpetas colaborativas: colaboradores y roles
 │   │   ├── webdav.js      #   Ajustes de WebDAV de cada usuario
 │   │   ├── office.js      #   Conversión de documentos a PDF (LibreOffice) para la vista previa
+│   │   ├── docs.js        #   Editor de documentos (texto, hojas, presentaciones) y exportación con LibreOffice
 │   │   ├── share-page.js  #   Páginas públicas /s/<token>
 │   │   ├── explore.js     #   Búsqueda, estadísticas, favoritos y recientes
 │   │   ├── enterprise.js  #   Empresa: webhooks, CSV, métricas, cumplimiento
@@ -938,6 +956,7 @@ Todas las rutas `/api/*` devuelven JSON y requieren sesión, salvo `login`, `reg
 | `GET` / `POST` | `/api/webdav`, `/api/webdav/enable`, `/api/webdav/disable` | Estado, activación (pide la contraseña y devuelve la clave una sola vez) y desactivación del acceso WebDAV. |
 | `POST` | `/api/share/update` | Cambia caducidad, límite de descargas, contraseña o reinicia el contador de un enlace propio (2.29.0). |
 | `GET` / `POST` / `DELETE` | `/api/notes`, `/api/notes/:id` | Notas rápidas del usuario (2.29.0). |
+| `GET` / `POST` / `PUT` / `DELETE` | `/api/office/*` | Editor de documentos con LibreOffice: estado, CRUD, autoguardado, exportar, importar y convertir (2.30.0). |
 | `GET` | `/api/security/logins` | Historial de mis inicios de sesión (2.29.0). |
 | `GET` | `/api/legal` | Pública: operador, contacto, versión y fecha de la política (página legal). |
 | `GET` / `POST` | `/api/admin/enterprise` | Admin. Lee/guarda `{pw_complex, admin_ip_allow, webhook_url, webhook_regen, legal_operator, legal_contact}`; devuelve `new_secret` solo al crear o regenerar el secreto. |

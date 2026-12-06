@@ -63,6 +63,7 @@ class HomeActivity : SecureActivity() {
         tileRow(files, tl(R.drawable.ic_search, "Explorar") { startActivity(Intent(this, ExploreActivity::class.java)) }, tl(R.drawable.ic_eye, "Abrir en el navegador") { Browse.open(this, Prefs.server + "/panel.html") })
         tileRow(files, tl(R.drawable.ic_trash, "Papelera") { startActivity(Intent(this, TrashActivity::class.java)) }, tl(R.drawable.ic_upload, "Enlaces") { startActivity(Intent(this, SharesActivity::class.java)) })
         tileRow(files, tl(R.drawable.ic_grid, "Almacenamiento") { startActivity(Intent(this, StatsActivity::class.java)) }, tl(R.drawable.ic_file, "Notas") { startActivity(Intent(this, NotesActivity::class.java)) })
+        tileRow(files, tl(R.drawable.ic_file, "Documentos") { startActivity(Intent(this, DocsActivity::class.java)) }, tl(R.drawable.ic_eye, "Editor en el navegador") { Browse.open(this, Prefs.server + "/office.html") })
         label(files, "Explorar busca por nombre y filtra por tipo, recientes o carpetas vacías.", 13f, alpha = .65f, top = 14)
 
         // Sincronización

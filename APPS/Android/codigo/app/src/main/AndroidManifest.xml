@@ -53,6 +53,8 @@
         <activity android:name=".SharesActivity" android:exported="false" />
         <activity android:name=".StatsActivity" android:exported="false" />
         <activity android:name=".NotesActivity" android:exported="false" />
+        <activity android:name=".DocsActivity" android:exported="false" />
+        <activity android:name=".DocEditorActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
         <activity android:name=".LoginsActivity" android:exported="false" />
         <activity android:name=".LockActivity" android:exported="false" android:excludeFromRecents="true" />
 

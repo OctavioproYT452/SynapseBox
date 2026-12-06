@@ -22,6 +22,15 @@ Necesita un servidor SynapseBox **2.24.1 o superior** (trae la API de sincroniza
 - **Acceso a todos los archivos:** Android 11+ → permiso «Acceso a todos los archivos»; Android 7–10 → permiso de almacenamiento. Sin él no se puede sincronizar una carpeta elegida libremente.
 - **Seguridad:** el token se guarda cifrado con el Android Keystore (AES-GCM); admite 2FA; avisa si usas `http://`.
 
+## Novedades 1.11.0
+
+- **Documentos** (Inicio → Archivos → Documentos): crea y edita desde el móvil documentos de texto, hojas de cálculo y presentaciones del editor del servidor (necesita SynapseBox 2.30 y LibreOffice instalado en el servidor).
+  - Se **autoguardan cada 30 segundos**, al salir y con «Guardar», en la carpeta **Documentos** de tu cuenta.
+  - **Exportar y compartir** a todos los formatos que ofrece el servidor (docx, pdf, odt, xlsx, pptx, csv, png…), o guardar una copia en el servidor. También puedes elegir el formato del archivo guardado.
+  - **Abrir archivos existentes** de tu carpeta (docx, odt, rtf, txt, html, xlsx, ods, csv).
+  - Limitaciones: el texto se edita **sin formato** (si el documento ya tiene títulos, listas, tablas o imágenes, la app avisa antes de aplanarlo y ofrece abrirlo en el navegador); la hoja muestra las fórmulas tal cual y las calcula el servidor al exportar.
+- Acceso directo **Editor en el navegador** para el editor completo.
+
 ## Novedades 1.10.0
 
 - **Papelera:** ver lo borrado en el servidor, restaurar, eliminar para siempre o vaciar (Archivos → Papelera).

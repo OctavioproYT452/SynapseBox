@@ -343,4 +343,27 @@ object Api {
 
     class LoginEntry(val ts: Long, val ip: String, val ua: String, val ok: Boolean)
     fun logins(): List<LoginEntry> = getJ("api/security/logins").optJSONArray("items").mapObj { LoginEntry(it.optLong("ts"), it.optString("ip"), it.optString("ua"), it.optBoolean("ok", true)) }
+
+    // ---------- 1.11.0: editor de documentos del servidor 2.30 (necesita LibreOffice en el servidor) ----------
+    class DocInfo(val id: String, val name: String, val kind: String, val fmt: String, val updated: Long)
+    class OfficeStatus(val available: Boolean, val formats: Map<String, List<String>>)
+    fun officeStatus(): OfficeStatus { val j = getJ("api/office/status"); val f = j.optJSONObject("formats"); val m = HashMap<String, List<String>>()
+        for (k in listOf("text", "sheet", "slides")) { val a = f?.optJSONArray(k); m[k] = (0 until (a?.length() ?: 0)).map { a!!.getString(it) } }
+        return OfficeStatus(j.optBoolean("available"), m) }
+    fun docs(): List<DocInfo> = getJ("api/office/docs").optJSONArray("docs").mapObj { DocInfo(it.optString("id"), it.optString("name"), it.optString("kind"), it.optString("fmt"), it.optLong("updated")) }
+    fun docCreate(kind: String, name: String): String = call(post("api/office/docs", JSONObject().put("kind", kind).put("name", name))) { JSONObject(it.body?.string().orEmpty()).getJSONObject("doc").getString("id") }
+    fun docGet(id: String): JSONObject = getJ("api/office/docs/$id").getJSONObject("doc")
+    fun docSave(id: String, content: JSONObject, name: String, fmt: String): String {
+        val b = JSONObject().put("content", content).put("name", name).put("fmt", fmt)
+        return call(Request.Builder().url(url("api/office/docs/$id")).put(b.toString().toRequestBody(JSON))) { JSONObject(it.body?.string().orEmpty()).optString("name", name) }
+    }
+    fun docDelete(id: String) { call(Request.Builder().url(url("api/office/docs/$id")).delete()) { } }
+    fun docSaveAs(id: String, format: String): String = call(post("api/office/docs/$id/save-as", JSONObject().put("format", format))) { JSONObject(it.body?.string().orEmpty()).optString("path") }
+    fun docImport(path: String): String = call(post("api/office/import", JSONObject().put("path", path))) { JSONObject(it.body?.string().orEmpty()).getJSONObject("doc").getString("id") }
+    fun docExport(id: String, format: String, dest: File) {
+        call(Request.Builder().url(url("api/office/docs/$id/export", "format" to format)).get()) { r ->
+            val body = r.body ?: throw IOException("Respuesta vacía")
+            body.byteStream().use { i -> java.io.FileOutputStream(dest).use { o -> i.copyTo(o) } }
+        }
+    }
 }

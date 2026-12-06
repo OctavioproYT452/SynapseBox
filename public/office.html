@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Documentos | SynapseBox</title><link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/theme.css"><link rel="stylesheet" href="/office.css"><script src="/js/bgmedia.js" defer></script></head>
+<body data-page="office">
+<header class="top"><a class="brand" href="/panel.html"><span class="logo"><svg class="i "><use href="/icons.svg#synapse"/></svg></span><span>SynapseBox</span></a><span class="pgtag">Documentos</span><span class="spacer"></span><span class="muted" id="state"></span><a class="btn ghost sm hide-sm" href="/panel.html"><svg class="i "><use href="/icons.svg#back"/></svg> Mis archivos</a><button class="btn ghost sm avbtn" id="avBtn" aria-haspopup="menu" aria-expanded="false" aria-label="Menú de usuario"><span class="uav">·</span></button></header>
+<main class="wrap" id="home">
+  <div class="phero"><div><h2>Documentos</h2><p class="muted">Crea y edita documentos de texto, hojas de cálculo y presentaciones. Se guardan solos cada 30 segundos en tu carpeta <b>Documentos</b> y puedes exportarlos con LibreOffice a docx, pdf, odt, xlsx, pptx y más.</p></div></div>
+  <div class="dnew">
+    <button class="btn" data-new="text"><svg class="i "><use href="/icons.svg#file"/></svg> Documento de texto</button>
+    <button class="btn" data-new="sheet"><svg class="i "><use href="/icons.svg#chart"/></svg> Hoja de cálculo</button>
+    <button class="btn" data-new="slides"><svg class="i "><use href="/icons.svg#image"/></svg> Presentación</button>
+    <button class="btn ghost" id="imp"><svg class="i "><use href="/icons.svg#upload"/></svg> Abrir archivo existente</button>
+  </div>
+  <p class="muted" id="msg"></p>
+  <div class="dlist" id="list"></div>
+</main>
+<section id="ed" hidden>
+  <div class="dbar"><button class="btn ghost sm" id="back"><svg class="i "><use href="/icons.svg#back"/></svg> Documentos</button><input class="input dname" id="name" maxlength="100" aria-label="Nombre del documento"><select id="fmt" class="dfmt" title="Formato del archivo que se guarda en Documentos"></select><span class="spacer"></span><button class="btn sm" id="save">Guardar ahora</button><button class="btn sm" id="exp"><svg class="i "><use href="/icons.svg#download"/></svg> Exportar</button></div>
+  <div class="dtools" id="tools"></div>
+  <div id="body"></div>
+</section>
+<script src="/js/common.js"></script><script src="/js/nav.js"></script><script src="/js/office.js"></script></body></html>

@@ -1,0 +1,248 @@
+// Editor de documentos (solo si el servidor tiene LibreOffice): texto, hojas de cálculo y presentaciones.
+// El contenido se guarda como JSON en <carpeta del usuario>/Documentos/.sbdocs/<id>.json y, además, se genera el archivo real
+// (docx, xlsx, pptx, pdf, odt…) en <carpeta del usuario>/Documentos/ con LibreOffice cada vez que se autoguarda (cada 30 s desde el panel).
+const router = require("express").Router();
+const fs = require("fs"), fsp = fs.promises, path = require("path"), crypto = require("crypto");
+const { TMP } = require("../config");
+const { get, run, now } = require("../db");
+const { wrap } = require("../lib/utils");
+const { base, limitB, safe, fileOf } = require("../lib/paths");
+const { need } = require("../middleware/auth");
+const lo = require("./office");
+
+const DIR = "Documentos", META = ".sbdocs", MAXJ = 5 * 1048576;
+// Formatos de exportación: ext → [filtro de LibreOffice, tipo MIME]
+const T = { // documentos de texto
+  odt: ["odt:writer8", "application/vnd.oasis.opendocument.text"], docx: ["docx:MS Word 2007 XML", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"],
+  doc: ["doc:MS Word 97", "application/msword"], rtf: ["rtf:Rich Text Format", "application/rtf"], txt: ["txt:Text", "text/plain"],
+  html: ["html:XHTML Writer File", "text/html"], pdf: ["pdf:writer_pdf_Export", "application/pdf"], epub: ["epub:EPUB", "application/epub+zip"], fodt: ["fodt:OpenDocument Text Flat XML", "application/xml"]
+};
+const S = { // hojas de cálculo
+  ods: ["ods:calc8", "application/vnd.oasis.opendocument.spreadsheet"], xlsx: ["xlsx:Calc MS Excel 2007 XML", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"],
+  xls: ["xls:MS Excel 97", "application/vnd.ms-excel"], csv: ["csv:Text - txt - csv (StarCalc)", "text/csv"], html: ["html:HTML (StarCalc)", "text/html"],
+  pdf: ["pdf:calc_pdf_Export", "application/pdf"], fods: ["fods:OpenDocument Spreadsheet Flat XML", "application/xml"]
+};
+const P = { // presentaciones
+  odp: ["odp:impress8", "application/vnd.oasis.opendocument.presentation"], pptx: ["pptx:Impress MS PowerPoint 2007 XML", "application/vnd.openxmlformats-officedocument.presentationml.presentation"],
+  ppt: ["ppt:MS PowerPoint 97", "application/vnd.ms-powerpoint"], pdf: ["pdf:impress_pdf_Export", "application/pdf"], png: ["png:impress_png_Export", "image/png"],
+  jpg: ["jpg:impress_jpg_Export", "image/jpeg"], svg: ["svg:impress_svg_Export", "image/svg+xml"], html: ["html:impress_html_Export", "text/html"], fodp: ["fodp:OpenDocument Presentation Flat XML", "application/xml"]
+};
+const KINDS = { text: T, sheet: S, slides: P };
+const DEF = { text: "docx", sheet: "xlsx", slides: "pptx" };
+// Al abrir un archivo existente se decide el tipo por su extensión
+const KIND_OF = { doc: "text", docx: "text", odt: "text", rtf: "text", txt: "text", html: "text", htm: "text", xls: "sheet", xlsx: "sheet", ods: "sheet", csv: "sheet", ppt: "slides", pptx: "slides", odp: "slides" };
+
+const x = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, "");
+const fname = n => String(n || "").replace(/[\/\\\0:*?"<>|\u0001-\u001f]/g, "_").replace(/^\.+/, "").trim().slice(0, 100) || "Sin título";
+const dirs = u => { const r = path.join(base(u), DIR); return { dir: r, meta: path.join(r, META) }; };
+
+// ---- HTML seguro para LibreOffice: sin scripts ni recursos externos (evita que el servidor descargue o lea nada) ----
+function cleanHtml(h) {
+  h = String(h || "").slice(0, MAXJ);
+  h = h.replace(/<!--[\s\S]*?-->/g, "").replace(/<\/?(script|style|link|meta|base|iframe|frame|frameset|object|embed|applet|form|input|button|textarea|select|svg|math|video|audio|source|head|html|body|title)\b[^>]*>/gi, "");
+  h = h.replace(/\son\w+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, "").replace(/url\s*\([^)]*\)/gi, "").replace(/@import/gi, "");
+  h = h.replace(/<img\b[^>]*>/gi, t => { const m = /\ssrc\s*=\s*"(data:image\/(?:png|jpe?g|gif|webp);base64,[A-Za-z0-9+\/=]+)"/i.exec(t); return m ? `<img src="${m[1]}">` : ""; });
+  h = h.replace(/\s(href|src|background|poster|xlink:href)\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, (t, a, v) => a.toLowerCase() === "href" && /^["']?(https?:|mailto:|#)/i.test(v) ? t : a.toLowerCase() === "src" && /^"data:image\//i.test(v) ? t : "");
+  return h;
+}
+const htmlFile = (h, title) => `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${x(title)}</title></head><body>${cleanHtml(h)}</body></html>`;
+
+// ---- hoja de cálculo → ODS plano (.fods); las fórmulas del editor (=SUM(A1:B2), separador , o ;) pasan a la sintaxis de LibreOffice ----
+const colN = n => { let s = ""; for (n++; n > 0; n = Math.floor((n - 1) / 26)) s = String.fromCharCode(65 + (n - 1) % 26) + s; return s; };
+function formula(f) {
+  let o = "", q = false;
+  for (let i = 1; i < f.length; i++) { // convierte referencias A1 y rangos A1:B2 en [.A1] y [.A1:.B2], respetando textos entre comillas
+    const c = f[i];
+    if (c === '"') { q = !q; o += c; continue; }
+    if (q) { o += c; continue; }
+    const m = /^\$?([A-Za-z]{1,3})\$?(\d{1,6})(?::\$?([A-Za-z]{1,3})\$?(\d{1,6}))?(?![\w(])/.exec(f.slice(i));
+    if (m && !/[A-Za-z0-9_.]/.test(f[i - 1] || "")) { o += m[3] ? `[.${m[1].toUpperCase()}${m[2]}:.${m[3].toUpperCase()}${m[4]}]` : `[.${m[1].toUpperCase()}${m[2]}]`; i += m[0].length - 1; continue; }
+    o += c === "," ? ";" : c;
+  }
+  return "=" + o; // sin prefijo "of:" (requeriría declarar su espacio de nombres)
+}
+function sheetFile(c) {
+  const rows = Array.isArray(c?.rows) ? c.rows.slice(0, 2000) : [], bold = new Set(c?.bold || []);
+  let nc = 1; for (const r of rows) if (Array.isArray(r)) nc = Math.max(nc, Math.min(r.length, 200));
+  let b = "";
+  rows.forEach((r, ri) => {
+    b += "<table:table-row>";
+    for (let ci = 0; ci < nc; ci++) {
+      const v = String((Array.isArray(r) ? r[ci] : "") ?? ""), st = bold.has(ri + "," + ci) ? ' table:style-name="cb"' : "";
+      if (!v) b += `<table:table-cell${st}/>`;
+      else if (v[0] === "=" && v.length > 1) b += `<table:table-cell${st} table:formula="${x(formula(v))}"/>`;
+      else if (/^-?\d+(\.\d+)?$/.test(v.trim())) b += `<table:table-cell${st} office:value-type="float" office:value="${v.trim()}"><text:p>${x(v)}</text:p></table:table-cell>`;
+      else b += `<table:table-cell${st} office:value-type="string"><text:p>${x(v)}</text:p></table:table-cell>`;
+    }
+    b += "</table:table-row>";
+  });
+  return `<?xml version="1.0" encoding="UTF-8"?><office:document xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0" xmlns:fo="urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0" office:version="1.3" office:mimetype="application/vnd.oasis.opendocument.spreadsheet"><office:automatic-styles><style:style style:name="cb" style:family="table-cell"><style:text-properties fo:font-weight="bold"/></style:style></office:automatic-styles><office:body><office:spreadsheet><table:table table:name="Hoja1"><table:table-column table:number-columns-repeated="${nc}"/>${b || "<table:table-row><table:table-cell/></table:table-row>"}</table:table></office:spreadsheet></office:body></office:document>`;
+}
+
+// ---- presentación → ODP plano (.fodp): una diapositiva por entrada con título y texto (cada línea, un párrafo) ----
+function slidesFile(c) {
+  const sl = (Array.isArray(c?.slides) && c.slides.length ? c.slides : [{ title: "", body: "" }]).slice(0, 300);
+  const pages = sl.map((s, i) => {
+    const body = String(s.body || "").split(/\r?\n/).filter(l => l.trim()).map(l => `<text:p>${x(l.replace(/^\s*[-•*]\s*/, "• "))}</text:p>`).join("") || "<text:p/>";
+    return `<draw:page draw:name="Diapositiva${i + 1}" draw:style-name="dp1" draw:master-page-name="Master">` +
+      `<draw:frame draw:style-name="fr" svg:width="25.2cm" svg:height="2.8cm" svg:x="1.4cm" svg:y="0.9cm"><draw:text-box><text:p text:style-name="tt">${x(s.title)}</text:p></draw:text-box></draw:frame>` +
+      `<draw:frame draw:style-name="fr" svg:width="25.2cm" svg:height="10.2cm" svg:x="1.4cm" svg:y="4.2cm"><draw:text-box>${body.replace(/<text:p>/g, '<text:p text:style-name="bt">')}</draw:text-box></draw:frame></draw:page>`;
+  }).join("");
+  return `<?xml version="1.0" encoding="UTF-8"?><office:document xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0" xmlns:fo="urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0" xmlns:svg="urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0" xmlns:presentation="urn:oasis:names:tc:opendocument:xmlns:presentation:1.0" office:version="1.3" office:mimetype="application/vnd.oasis.opendocument.presentation">` +
+    `<office:automatic-styles><style:page-layout style:name="pl"><style:page-layout-properties fo:page-width="28cm" fo:page-height="15.75cm" fo:margin-top="0cm" fo:margin-bottom="0cm" fo:margin-left="0cm" fo:margin-right="0cm"/></style:page-layout>` +
+    `<style:style style:name="dp1" style:family="drawing-page"><style:drawing-page-properties draw:fill="solid" draw:fill-color="#ffffff"/></style:style>` +
+    `<style:style style:name="fr" style:family="graphic"><style:graphic-properties draw:stroke="none" draw:fill="none" fo:padding="0.2cm"/></style:style>` +
+    `<style:style style:name="tt" style:family="paragraph"><style:text-properties fo:font-size="36pt" fo:font-weight="bold" fo:color="#1e293b"/></style:style>` +
+    `<style:style style:name="bt" style:family="paragraph"><style:text-properties fo:font-size="22pt" fo:color="#334155"/></style:style></office:automatic-styles>` +
+    `<office:master-styles><style:master-page style:name="Master" style:page-layout-name="pl"/></office:master-styles><office:body><office:presentation>${pages}</office:presentation></office:body></office:document>`;
+}
+
+// Archivo de entrada que entiende LibreOffice para cada tipo de documento
+const source = d => d.kind === "sheet" ? { ext: "fods", data: sheetFile(d.content) } : d.kind === "slides" ? { ext: "fodp", data: slidesFile(d.content) } : { ext: "html", data: htmlFile(d.content?.html ?? d.content, d.name) };
+
+// Convierte un archivo con LibreOffice y devuelve el Buffer del resultado
+function soffice(input, fmt, kind, infilter) {
+  const f = KINDS[kind]?.[fmt]; if (!f) throw Error("Formato no disponible");
+  return lo.queue(async () => {
+    const cmd = await lo.find(); if (!cmd) throw Error("LibreOffice no está instalado en el servidor");
+    const work = path.join(TMP, "docs-" + crypto.randomBytes(6).toString("hex"));
+    await fsp.mkdir(work, { recursive: true });
+    try {
+      const a = ["--headless", "--norestore", "--nologo", "--nofirststartwizard", "-env:UserInstallation=" + lo.profile()];
+      if (infilter) a.push("--infilter=" + infilter);
+      await lo.exec(cmd, [...a, "--convert-to", f[0], "--outdir", work, input], { timeout: 180000 });
+      const out = (await fsp.readdir(work)).filter(n => n !== path.basename(input)); // png/html pueden crear varios archivos: se toma el principal
+      const main = out.find(n => n.toLowerCase().endsWith("." + fmt)) || out[0];
+      if (!main) throw Error("La conversión no produjo ningún archivo");
+      return await fsp.readFile(path.join(work, main));
+    } finally { await fsp.rm(work, { recursive: true, force: true }); }
+  });
+}
+async function render(d, fmt) {
+  const s = source(d), work = path.join(TMP, "docs-in-" + crypto.randomBytes(6).toString("hex"));
+  await fsp.mkdir(work, { recursive: true });
+  try {
+    const inp = path.join(work, "doc." + s.ext); await fsp.writeFile(inp, s.data);
+    return await soffice(inp, fmt, d.kind, s.ext === "html" ? "HTML (StarWriter)" : null);
+  } finally { await fsp.rm(work, { recursive: true, force: true }); }
+}
+
+// Escribe un archivo del usuario respetando su cuota y la contabilidad de espacio usado
+async function put(u, file, buf) {
+  const old = (await fsp.stat(file).catch(() => null))?.size || 0, delta = buf.length - old;
+  const row = get("SELECT used_bytes FROM users WHERE id=?", u.id);
+  if (delta > 0 && (row?.used_bytes || 0) + delta > limitB(u)) throw Error("No tienes espacio suficiente");
+  await fsp.mkdir(path.dirname(file), { recursive: true });
+  const tmp = file + "." + crypto.randomBytes(4).toString("hex") + ".part"; await fsp.writeFile(tmp, buf); await fsp.rename(tmp, file);
+  if (delta) run("UPDATE users SET used_bytes=MAX(0,used_bytes+?) WHERE id=?", delta, u.id);
+}
+async function drop(u, file) { const s = await fsp.stat(file).catch(() => null); if (!s) return; await fsp.rm(file, { force: true }); run("UPDATE users SET used_bytes=MAX(0,used_bytes-?) WHERE id=?", s.size, u.id); }
+
+const idOk = id => /^[a-f0-9]{16}$/.test(String(id));
+const metaFile = (u, id) => { if (!idOk(id)) throw Error("Documento no válido"); return path.join(dirs(u).meta, id + ".json"); };
+async function load(u, id) { try { return JSON.parse(await fsp.readFile(metaFile(u, id), "utf8")); } catch { throw Object.assign(Error("Documento no encontrado"), { status: 404 }); } }
+const outFile = (u, d) => path.join(dirs(u).dir, d.name + "." + d.fmt);
+async function save(u, d) { await put(u, metaFile(u, d.id), Buffer.from(JSON.stringify(d))); }
+
+// Generación del archivo real en Documentos/: agrupa los guardados seguidos (el último gana) y solo hace una conversión a la vez por documento
+const pend = new Map();
+function schedule(u, id) {
+  const k = u.id + ":" + id; clearTimeout(pend.get(k)?.t);
+  const e = { t: setTimeout(async () => {
+    pend.delete(k);
+    try { const d = await load(u, id); await put(u, outFile(u, d), await render(d, d.fmt)); } catch (er) { console.error("Documentos: no se pudo generar el archivo de", id + ":", er.message); }
+  }, 1500) };
+  pend.set(k, e);
+}
+const brief = d => ({ id: d.id, name: d.name, kind: d.kind, fmt: d.fmt, updated: d.updated, created: d.created });
+const unique = async (u, name, fmt) => { let n = name, i = 2; const taken = new Set((await list(u)).map(d => d.name)); while (taken.has(n)) n = name + " (" + i++ + ")"; return n; };
+async function list(u) {
+  const out = [];
+  for (const n of await fsp.readdir(dirs(u).meta).catch(() => [])) if (/^[a-f0-9]{16}\.json$/.test(n)) { try { const d = JSON.parse(await fsp.readFile(path.join(dirs(u).meta, n), "utf8")); out.push(brief(d)); } catch { } }
+  return out.sort((a, b) => b.updated - a.updated);
+}
+const ready = (req, res, next) => lo.ready() ? next() : res.status(501).json({ error: "LibreOffice no está instalado en el servidor" });
+const empty = k => k === "sheet" ? { rows: Array.from({ length: 30 }, () => Array(12).fill("")), bold: [] } : k === "slides" ? { slides: [{ title: "Título de la presentación", body: "" }] } : { html: "<p><br></p>" };
+const okContent = (k, c) => { if (!c || typeof c !== "object") throw Error("Contenido no válido"); if (JSON.stringify(c).length > MAXJ) throw Error("El documento es demasiado grande"); if (k === "text" && typeof c.html !== "string") throw Error("Contenido no válido"); if (k === "sheet" && !Array.isArray(c.rows)) throw Error("Contenido no válido"); if (k === "slides" && !Array.isArray(c.slides)) throw Error("Contenido no válido"); };
+const dl = (res, name, fmt, kind, buf) => { res.set({ "Content-Type": KINDS[kind][fmt][1], "Content-Disposition": "attachment; filename*=UTF-8''" + encodeURIComponent(name + "." + fmt), "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "sandbox" }); res.send(buf); };
+
+router.get("/api/office/status", need, wrap(async (req, res) => {
+  await lo.find();
+  res.json({ available: lo.ready(), formats: Object.fromEntries(Object.entries(KINDS).map(([k, v]) => [k, Object.keys(v).filter(f => !f.startsWith("fo"))])), defaults: DEF, folder: DIR });
+}));
+router.get("/api/office/docs", need, ready, wrap(async (req, res) => res.json({ docs: await list(req.user) })));
+router.post("/api/office/docs", need, ready, wrap(async (req, res) => {
+  const kind = KINDS[req.body.kind] ? req.body.kind : "text", fmt = KINDS[kind][req.body.fmt] ? req.body.fmt : DEF[kind];
+  const id = crypto.randomBytes(8).toString("hex"), d = { id, kind, fmt, name: await unique(req.user, fname(req.body.name), fmt), content: empty(kind), created: now(), updated: now() };
+  await save(req.user, d); schedule(req.user, id); res.json({ ok: true, doc: d });
+}));
+router.get("/api/office/docs/:id", need, ready, wrap(async (req, res) => res.json({ doc: await load(req.user, req.params.id) })));
+router.put("/api/office/docs/:id", need, ready, wrap(async (req, res) => { // autoguardado
+  const d = await load(req.user, req.params.id);
+  if (req.body.content !== undefined) { okContent(d.kind, req.body.content); d.content = req.body.content; }
+  const oldOut = outFile(req.user, d);
+  if (req.body.name !== undefined) { const n = fname(req.body.name); if (n !== d.name) { if ((await list(req.user)).some(o => o.id !== d.id && o.name === n)) throw Error("Ya existe un documento con ese nombre"); d.name = n; } }
+  if (req.body.fmt !== undefined && KINDS[d.kind][req.body.fmt]) d.fmt = req.body.fmt;
+  d.updated = now(); await save(req.user, d);
+  if (outFile(req.user, d) !== oldOut) await drop(req.user, oldOut); // al renombrar o cambiar de formato no queda el archivo antiguo
+  schedule(req.user, d.id); res.json({ ok: true, updated: d.updated, name: d.name, fmt: d.fmt });
+}));
+router.delete("/api/office/docs/:id", need, ready, wrap(async (req, res) => {
+  const d = await load(req.user, req.params.id); clearTimeout(pend.get(req.user.id + ":" + d.id)?.t); pend.delete(req.user.id + ":" + d.id);
+  await drop(req.user, outFile(req.user, d)); await drop(req.user, metaFile(req.user, d.id)); res.json({ ok: true });
+}));
+// Descarga el documento en cualquier formato disponible para su tipo
+router.get("/api/office/docs/:id/export", need, ready, wrap(async (req, res) => {
+  const d = await load(req.user, req.params.id), fmt = String(req.query.format || "").toLowerCase();
+  if (!KINDS[d.kind][fmt]) throw Error("Formato no disponible"); dl(res, d.name, fmt, d.kind, await render(d, fmt));
+}));
+// Guarda una copia en Documentos/ en otro formato (queda en tu carpeta como cualquier archivo)
+router.post("/api/office/docs/:id/save-as", need, ready, wrap(async (req, res) => {
+  const d = await load(req.user, req.params.id), fmt = String(req.body.format || "").toLowerCase();
+  if (!KINDS[d.kind][fmt]) throw Error("Formato no disponible");
+  await put(req.user, path.join(dirs(req.user).dir, d.name + "." + fmt), await render(d, fmt)); res.json({ ok: true, path: DIR + "/" + d.name + "." + fmt });
+}));
+// Abre un archivo de tu carpeta (docx, odt, rtf, txt, html, xlsx, ods, csv…) como documento editable
+router.post("/api/office/import", need, ready, wrap(async (req, res) => {
+  const f = fileOf(req), ext = path.extname(f).slice(1).toLowerCase(), kind = KIND_OF[ext];
+  if (!kind || kind === "slides") throw Error("Solo se pueden abrir para editar documentos de texto y hojas de cálculo");
+  const st = await fsp.stat(f); if (!st.isFile() || st.size > 20 * 1048576) throw Error("Archivo no válido o demasiado grande");
+  const work = path.join(TMP, "docs-imp-" + crypto.randomBytes(6).toString("hex")); await fsp.mkdir(work, { recursive: true });
+  try {
+    const inp = path.join(work, "doc." + ext); await fsp.copyFile(f, inp);
+    let content;
+    if (kind === "text") { const h = (await soffice(inp, "html", "text")).toString("utf8"); content = { html: cleanHtml((/<body[^>]*>([\s\S]*)<\/body>/i.exec(h) || [0, h])[1]) || "<p><br></p>" }; }
+    else {
+      const csv = (await soffice(inp, "csv", "sheet")).toString("utf8"), rows = parseCsv(csv).slice(0, 2000);
+      const w = Math.min(200, Math.max(12, ...rows.map(r => r.length))); content = { rows: rows.map(r => Array.from({ length: w }, (_, i) => r[i] ?? "")), bold: [] };
+      while (content.rows.length < 30) content.rows.push(Array(w).fill(""));
+    }
+    const fmt = KINDS[kind][ext] ? ext : DEF[kind], id = crypto.randomBytes(8).toString("hex");
+    const d = { id, kind, fmt, name: await unique(req.user, fname(path.basename(f, path.extname(f))), fmt), content, created: now(), updated: now() };
+    await save(req.user, d); schedule(req.user, id); res.json({ ok: true, doc: brief(d) });
+  } finally { await fsp.rm(work, { recursive: true, force: true }); }
+}));
+// Convierte cualquier documento de tu carpeta a otro formato y lo descarga, sin abrirlo en el editor
+router.get("/api/office/convert", need, ready, wrap(async (req, res) => {
+  const f = fileOf(req), ext = path.extname(f).slice(1).toLowerCase(), kind = KIND_OF[ext], fmt = String(req.query.format || "").toLowerCase();
+  if (!kind || !KINDS[kind][fmt]) throw Error("Formato no disponible");
+  const st = await fsp.stat(f); if (!st.isFile() || st.size > 40 * 1048576) throw Error("Archivo no válido o demasiado grande");
+  const work = path.join(TMP, "docs-cv-" + crypto.randomBytes(6).toString("hex")); await fsp.mkdir(work, { recursive: true });
+  try { const inp = path.join(work, "doc." + ext); await fsp.copyFile(f, inp); dl(res, path.basename(f, path.extname(f)), fmt, kind, await soffice(inp, fmt, kind)); }
+  finally { await fsp.rm(work, { recursive: true, force: true }); }
+}));
+
+function parseCsv(t) { // CSV con comillas → filas
+  const rows = []; let r = [], c = "", q = false;
+  for (let i = 0; i < t.length; i++) {
+    const ch = t[i];
+    if (q) { if (ch === '"') { if (t[i + 1] === '"') { c += '"'; i++; } else q = false; } else c += ch; }
+    else if (ch === '"') q = true; else if (ch === ",") { r.push(c); c = ""; } else if (ch === "\n") { r.push(c); rows.push(r); r = []; c = ""; } else if (ch !== "\r") c += ch;
+  }
+  if (c || r.length) { r.push(c); rows.push(r); }
+  return rows;
+}
+
+if (!process.env.SB_TEST) lo.find().catch(() => { }); // detecta LibreOffice al arrancar para saber si se muestra la opción
+module.exports = router;
+module.exports._t = { render, sheetFile, slidesFile, htmlFile, formula, parseCsv, soffice }; // para pruebas
