@@ -22,6 +22,19 @@ Necesita un servidor SynapseBox **2.24.1 o superior** (trae la API de sincroniza
 - **Acceso a todos los archivos:** Android 11+ → permiso «Acceso a todos los archivos»; Android 7–10 → permiso de almacenamiento. Sin él no se puede sincronizar una carpeta elegida libremente.
 - **Seguridad:** el token se guarda cifrado con el Android Keystore (AES-GCM); admite 2FA; avisa si usas `http://`.
 
+## Novedades 1.12.0
+
+- **Documentos con aspecto de Office** (igual que el editor web 2.31 del servidor): cinta de opciones con pestañas, barra de estado y un color por tipo (azul texto, verde hoja, naranja presentación).
+- **Texto (Word):** página blanca sobre fondo gris con **formato real**: negrita, cursiva, subrayado, tachado, super/subíndice, color, resaltado, tamaño en pt, estilos (Título 1-3), alineación, listas con viñetas y numeradas, enlaces, símbolos, fecha, buscar y reemplazar, zoom y contador de palabras. Las tablas e imágenes se conservan solo si no editas ese documento desde el móvil (la app avisa antes).
+- **Hoja de cálculo (Excel):** ahora **calcula las fórmulas** en el propio móvil (SUM, AVERAGE, MIN, MAX, COUNT, IF, ROUND… igual que la web), cabeceras de columna de color, selección de rangos (mantén pulsada una celda para extender), negrita, cursiva, subrayado, alineación, color de fuente y de relleno, insertar y eliminar filas y columnas, ordenar, Autosuma, funciones y barra de estado con promedio, recuento y suma.
+- **Presentación (PowerPoint):** las diapositivas se ven como saldrán (miniaturas y diapositiva grande), con los **10 diseños predeterminados** del servidor, **4 disposiciones** (portada, contenido, dos columnas, sección), duplicar, mover y eliminar, y **modo presentación** a pantalla completa.
+- Necesita el servidor 2.31 (los diseños salen de él).
+
+## Novedades 1.11.1
+
+- **Hoja de cálculo fluida:** antes cada celda era un campo de texto y con tantas celdas iba a pocos fotogramas. Ahora las celdas son texto simple y se edita la celda seleccionada en una barra superior (como la barra de fórmulas de Excel); solo se dibujan las filas y columnas usadas más unas cuantas libres, y «+ Fila» / «+ Columna» muestran más.
+- Los botones Guardar / Exportar / Más ya no parten el texto en dos líneas.
+
 ## Novedades 1.11.0
 
 - **Documentos** (Inicio → Archivos → Documentos): crea y edita desde el móvil documentos de texto, hojas de cálculo y presentaciones del editor del servidor (necesita SynapseBox 2.30 y LibreOffice instalado en el servidor).

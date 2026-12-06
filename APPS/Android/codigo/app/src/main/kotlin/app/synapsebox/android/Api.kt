@@ -346,10 +346,20 @@ object Api {
 
     // ---------- 1.11.0: editor de documentos del servidor 2.30 (necesita LibreOffice en el servidor) ----------
     class DocInfo(val id: String, val name: String, val kind: String, val fmt: String, val updated: Long)
-    class OfficeStatus(val available: Boolean, val formats: Map<String, List<String>>)
-    fun officeStatus(): OfficeStatus { val j = getJ("api/office/status"); val f = j.optJSONObject("formats"); val m = HashMap<String, List<String>>()
+    class Theme(val id: String, val name: String, val bg: Int, val title: Int, val text: Int, val accent: Int, val font: String, val deco: String)
+    class Geo(val x: Float, val y: Float, val w: Float, val h: Float, val pt: Float, val center: Boolean, val bold: Boolean, val bul: Boolean)
+    class SlideLayout(val key: String, val name: String, val sec: Boolean, val t: Geo, val b: Geo?, val c: Geo?)
+    class OfficeStatus(val available: Boolean, val formats: Map<String, List<String>>, val themes: List<Theme>, val layouts: List<SlideLayout>)
+    private fun geo(o: JSONObject?) = o?.let { Geo(it.optDouble("x").toFloat(), it.optDouble("y").toFloat(), it.optDouble("w").toFloat(), it.optDouble("h").toFloat(), it.optDouble("pt").toFloat(), it.optString("al") == "c", it.optInt("b") == 1, it.optInt("bul") == 1) }
+    private fun col(s: String, def: Int) = try { android.graphics.Color.parseColor(s) } catch (e: Exception) { def }
+    fun officeStatus(): OfficeStatus {
+        val j = getJ("api/office/status"); val f = j.optJSONObject("formats"); val m = HashMap<String, List<String>>()
         for (k in listOf("text", "sheet", "slides")) { val a = f?.optJSONArray(k); m[k] = (0 until (a?.length() ?: 0)).map { a!!.getString(it) } }
-        return OfficeStatus(j.optBoolean("available"), m) }
+        val th = j.optJSONArray("themes").mapObj { Theme(it.optString("id"), it.optString("name"), col(it.optString("bg"), -1), col(it.optString("title"), -16777216), col(it.optString("text"), -16777216), col(it.optString("accent"), -16776961), it.optString("font"), it.optString("deco")) }
+        val lj = j.optJSONObject("layouts"); val ly = ArrayList<SlideLayout>()
+        for (k in lj?.keys() ?: emptyList<String>().iterator()) { val o = lj!!.getJSONObject(k); ly.add(SlideLayout(k, o.optString("name"), o.optBoolean("sec"), geo(o.optJSONObject("t"))!!, geo(o.optJSONObject("b")), geo(o.optJSONObject("c")))) }
+        return OfficeStatus(j.optBoolean("available"), m, th, ly)
+    }
     fun docs(): List<DocInfo> = getJ("api/office/docs").optJSONArray("docs").mapObj { DocInfo(it.optString("id"), it.optString("name"), it.optString("kind"), it.optString("fmt"), it.optLong("updated")) }
     fun docCreate(kind: String, name: String): String = call(post("api/office/docs", JSONObject().put("kind", kind).put("name", name))) { JSONObject(it.body?.string().orEmpty()).getJSONObject("doc").getString("id") }
     fun docGet(id: String): JSONObject = getJ("api/office/docs/$id").getJSONObject("doc")

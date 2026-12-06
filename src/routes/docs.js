@@ -61,14 +61,26 @@ function formula(f) {
   }
   return "=" + o; // sin prefijo "of:" (requeriría declarar su espacio de nombres)
 }
+const HEX = /^#[0-9a-f]{6}$/i;
+// Estilo de celda: {b,i,u (negrita, cursiva, subrayado), a (l|c|r), bg, fg}. Las hojas antiguas traían solo "bold": se aceptan igual.
 function sheetFile(c) {
-  const rows = Array.isArray(c?.rows) ? c.rows.slice(0, 2000) : [], bold = new Set(c?.bold || []);
+  const rows = Array.isArray(c?.rows) ? c.rows.slice(0, 2000) : [], styles = { ...(c?.styles || {}) };
+  for (const k of c?.bold || []) styles[k] = { ...(styles[k] || {}), b: 1 };
   let nc = 1; for (const r of rows) if (Array.isArray(r)) nc = Math.max(nc, Math.min(r.length, 200));
+  const names = new Map(), defs = [];
+  const sty = s => { // un estilo de LibreOffice por cada combinación distinta
+    if (!s || typeof s !== "object") return "";
+    const bg = HEX.test(s.bg) ? s.bg : "", fg = HEX.test(s.fg) ? s.fg : "", a = { l: "start", c: "center", r: "end" }[s.a] || "";
+    const key = [s.b ? 1 : 0, s.i ? 1 : 0, s.u ? 1 : 0, bg, fg, a].join("|"); if (key === "0|0|0|||") return "";
+    if (!names.has(key)) { const n = "cs" + names.size; names.set(key, n);
+      defs.push(`<style:style style:name="${n}" style:family="table-cell">${bg ? `<style:table-cell-properties fo:background-color="${bg}"/>` : ""}${a ? `<style:paragraph-properties fo:text-align="${a}"/>` : ""}<style:text-properties${s.b ? ' fo:font-weight="bold"' : ""}${s.i ? ' fo:font-style="italic"' : ""}${s.u ? ' style:text-underline-style="solid" style:text-underline-width="auto" style:text-underline-color="font-color"' : ""}${fg ? ` fo:color="${fg}"` : ""}/></style:style>`); }
+    return ` table:style-name="${names.get(key)}"`;
+  };
   let b = "";
   rows.forEach((r, ri) => {
     b += "<table:table-row>";
     for (let ci = 0; ci < nc; ci++) {
-      const v = String((Array.isArray(r) ? r[ci] : "") ?? ""), st = bold.has(ri + "," + ci) ? ' table:style-name="cb"' : "";
+      const v = String((Array.isArray(r) ? r[ci] : "") ?? ""), st = sty(styles[ri + "," + ci]);
       if (!v) b += `<table:table-cell${st}/>`;
       else if (v[0] === "=" && v.length > 1) b += `<table:table-cell${st} table:formula="${x(formula(v))}"/>`;
       else if (/^-?\d+(\.\d+)?$/.test(v.trim())) b += `<table:table-cell${st} office:value-type="float" office:value="${v.trim()}"><text:p>${x(v)}</text:p></table:table-cell>`;
@@ -76,24 +88,54 @@ function sheetFile(c) {
     }
     b += "</table:table-row>";
   });
-  return `<?xml version="1.0" encoding="UTF-8"?><office:document xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0" xmlns:fo="urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0" office:version="1.3" office:mimetype="application/vnd.oasis.opendocument.spreadsheet"><office:automatic-styles><style:style style:name="cb" style:family="table-cell"><style:text-properties fo:font-weight="bold"/></style:style></office:automatic-styles><office:body><office:spreadsheet><table:table table:name="Hoja1"><table:table-column table:number-columns-repeated="${nc}"/>${b || "<table:table-row><table:table-cell/></table:table-row>"}</table:table></office:spreadsheet></office:body></office:document>`;
+  return `<?xml version="1.0" encoding="UTF-8"?><office:document xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0" xmlns:fo="urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0" office:version="1.3" office:mimetype="application/vnd.oasis.opendocument.spreadsheet"><office:automatic-styles>${defs.join("")}</office:automatic-styles><office:body><office:spreadsheet><table:table table:name="Hoja1"><table:table-column table:number-columns-repeated="${nc}"/>${b || "<table:table-row><table:table-cell/></table:table-row>"}</table:table></office:spreadsheet></office:body></office:document>`;
 }
 
-// ---- presentación → ODP plano (.fodp): una diapositiva por entrada con título y texto (cada línea, un párrafo) ----
+// ---- presentación → ODP plano (.fodp). Diseños predeterminados (temas) y disposiciones; el navegador usa estos mismos datos para dibujar la vista previa ----
+const THEMES = [
+  { id: "clasico", name: "Clásico", bg: "#ffffff", title: "#1f3864", text: "#333333", accent: "#2f6fdb", font: "Arial", deco: "top" },
+  { id: "oscuro", name: "Oscuro", bg: "#1e1e2e", title: "#ffffff", text: "#d6d6e0", accent: "#7c8cff", font: "Arial", deco: "left" },
+  { id: "oceano", name: "Océano", bg: "#0b3c5d", title: "#ffffff", text: "#d9ecf7", accent: "#1ca3ec", font: "Verdana", deco: "bottom" },
+  { id: "bosque", name: "Bosque", bg: "#f1f7ee", title: "#1d4d2b", text: "#2f3b2f", accent: "#3f9b4f", font: "Georgia", deco: "left" },
+  { id: "atardecer", name: "Atardecer", bg: "#fff4e8", title: "#9a3412", text: "#4a3426", accent: "#f97316", font: "Trebuchet MS", deco: "top" },
+  { id: "corporativo", name: "Corporativo", bg: "#ffffff", title: "#0f2a43", text: "#3d4a57", accent: "#0f2a43", font: "Arial", deco: "bottom" },
+  { id: "minimal", name: "Minimalista", bg: "#fafafa", title: "#111111", text: "#444444", accent: "#111111", font: "Georgia", deco: "none" },
+  { id: "pastel", name: "Pastel", bg: "#fdf2f8", title: "#9d174d", text: "#5b4350", accent: "#ec84b4", font: "Verdana", deco: "top" },
+  { id: "neon", name: "Neón", bg: "#0a0a12", title: "#22e6ff", text: "#e5e5ef", accent: "#ff3df2", font: "Courier New", deco: "left" },
+  { id: "papel", name: "Papel", bg: "#f6efe0", title: "#4a3520", text: "#4a4036", accent: "#b45f2a", font: "Georgia", deco: "bottom" },
+];
+// Geometría en cm (página de 28 × 15,75 cm): posición, tamaño, cuerpo en pt, alineación, negrita y si lleva viñetas
+const LAYOUTS = {
+  title: { name: "Portada", t: { x: 2, y: 4.6, w: 24, h: 3.4, pt: 44, al: "c", b: 1 }, b: { x: 3, y: 8.4, w: 22, h: 3, pt: 24, al: "c", b: 0, bul: 0 } },
+  content: { name: "Título y contenido", t: { x: 1.4, y: 0.9, w: 25.2, h: 2.8, pt: 34, al: "l", b: 1 }, b: { x: 1.4, y: 4.2, w: 25.2, h: 10.2, pt: 22, al: "l", b: 0, bul: 1 } },
+  two: { name: "Dos columnas", t: { x: 1.4, y: 0.9, w: 25.2, h: 2.8, pt: 34, al: "l", b: 1 }, b: { x: 1.4, y: 4.2, w: 12.3, h: 10.2, pt: 22, al: "l", b: 0, bul: 1 }, c: { x: 14.3, y: 4.2, w: 12.3, h: 10.2, pt: 22, al: "l", b: 0, bul: 1 } },
+  section: { name: "Sección", sec: 1, t: { x: 2, y: 5.4, w: 24, h: 4.8, pt: 44, al: "c", b: 1 } },
+};
+const DECO = { top: [0, 0, 28, 0.6], left: [0, 0, 0.7, 15.75], bottom: [0, 15.1, 28, 0.65] };
+const themeOf = c => THEMES.find(t => t.id === c?.theme) || THEMES[0];
 function slidesFile(c) {
-  const sl = (Array.isArray(c?.slides) && c.slides.length ? c.slides : [{ title: "", body: "" }]).slice(0, 300);
+  const th = themeOf(c), sl = (Array.isArray(c?.slides) && c.slides.length ? c.slides : [{ title: "", body: "" }]).slice(0, 300);
+  const st = new Map(), font = `fo:font-family="${x(th.font)}" style:font-name="${x(th.font)}"`; // un estilo de párrafo por combinación distinta
+  const ps = (role, g) => { const k = `${role}${g.pt}${g.al}${g.b}`; if (!st.has(k)) st.set(k, `<style:style style:name="p${st.size}" style:family="paragraph"><style:paragraph-properties fo:text-align="${g.al === "c" ? "center" : "start"}"/><style:text-properties ${font} fo:font-size="${g.pt}pt"${g.b ? ' fo:font-weight="bold"' : ""} fo:color="${role === "w" ? "#ffffff" : role === "t" ? th.title : th.text}"/></style:style>`); return "p" + [...st.keys()].indexOf(k); };
+  const frame = (g, paras, top) => `<draw:frame draw:style-name="${top ? "fb" : "fr"}" svg:width="${g.w}cm" svg:height="${g.h}cm" svg:x="${g.x}cm" svg:y="${g.y}cm"><draw:text-box>${paras}</draw:text-box></draw:frame>`;
+  const text = (s, role, g) => { const ls = String(s || "").split(/\r?\n/).filter(l => l.trim()); return (ls.length ? ls : [""]).map(l => `<text:p text:style-name="${ps(role, g)}">${x(g.bul && l ? "• " + l.replace(/^\s*[-•*]\s*/, "") : l)}</text:p>`).join(""); };
   const pages = sl.map((s, i) => {
-    const body = String(s.body || "").split(/\r?\n/).filter(l => l.trim()).map(l => `<text:p>${x(l.replace(/^\s*[-•*]\s*/, "• "))}</text:p>`).join("") || "<text:p/>";
-    return `<draw:page draw:name="Diapositiva${i + 1}" draw:style-name="dp1" draw:master-page-name="Master">` +
-      `<draw:frame draw:style-name="fr" svg:width="25.2cm" svg:height="2.8cm" svg:x="1.4cm" svg:y="0.9cm"><draw:text-box><text:p text:style-name="tt">${x(s.title)}</text:p></draw:text-box></draw:frame>` +
-      `<draw:frame draw:style-name="fr" svg:width="25.2cm" svg:height="10.2cm" svg:x="1.4cm" svg:y="4.2cm"><draw:text-box>${body.replace(/<text:p>/g, '<text:p text:style-name="bt">')}</draw:text-box></draw:frame></draw:page>`;
+    const L = LAYOUTS[s.layout] || LAYOUTS[i === 0 ? "title" : "content"], sec = !!L.sec;
+    let o = `<draw:page draw:name="Diapositiva${i + 1}" draw:style-name="${sec ? "dps" : "dp"}" draw:master-page-name="Master">`;
+    const d = DECO[th.deco]; if (d && !sec) o += `<draw:rect draw:style-name="ac" svg:x="${d[0]}cm" svg:y="${d[1]}cm" svg:width="${d[2]}cm" svg:height="${d[3]}cm"/>`;
+    o += frame(L.t, text(s.title, sec ? "w" : "t", L.t));
+    if (L.b) o += frame(L.b, text(s.body, "x", L.b), L.b.bul);
+    if (L.c) o += frame(L.c, text(s.body2, "x", L.c), 1);
+    return o + "</draw:page>";
   }).join("");
   return `<?xml version="1.0" encoding="UTF-8"?><office:document xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0" xmlns:fo="urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0" xmlns:svg="urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0" xmlns:presentation="urn:oasis:names:tc:opendocument:xmlns:presentation:1.0" office:version="1.3" office:mimetype="application/vnd.oasis.opendocument.presentation">` +
     `<office:automatic-styles><style:page-layout style:name="pl"><style:page-layout-properties fo:page-width="28cm" fo:page-height="15.75cm" fo:margin-top="0cm" fo:margin-bottom="0cm" fo:margin-left="0cm" fo:margin-right="0cm"/></style:page-layout>` +
-    `<style:style style:name="dp1" style:family="drawing-page"><style:drawing-page-properties draw:fill="solid" draw:fill-color="#ffffff"/></style:style>` +
-    `<style:style style:name="fr" style:family="graphic"><style:graphic-properties draw:stroke="none" draw:fill="none" fo:padding="0.2cm"/></style:style>` +
-    `<style:style style:name="tt" style:family="paragraph"><style:text-properties fo:font-size="36pt" fo:font-weight="bold" fo:color="#1e293b"/></style:style>` +
-    `<style:style style:name="bt" style:family="paragraph"><style:text-properties fo:font-size="22pt" fo:color="#334155"/></style:style></office:automatic-styles>` +
+    `<style:style style:name="dp" style:family="drawing-page"><style:drawing-page-properties draw:fill="solid" draw:fill-color="${th.bg}"/></style:style>` +
+    `<style:style style:name="dps" style:family="drawing-page"><style:drawing-page-properties draw:fill="solid" draw:fill-color="${th.accent}"/></style:style>` +
+    `<style:style style:name="fr" style:family="graphic"><style:graphic-properties draw:stroke="none" draw:fill="none" fo:padding="0.2cm" draw:textarea-vertical-align="middle"/></style:style>` +
+    `<style:style style:name="fb" style:family="graphic"><style:graphic-properties draw:stroke="none" draw:fill="none" fo:padding="0.2cm" draw:textarea-vertical-align="top"/></style:style>` +
+    `<style:style style:name="ac" style:family="graphic"><style:graphic-properties draw:stroke="none" draw:fill="solid" draw:fill-color="${th.accent}"/></style:style>` +
+    [...st.values()].join("") + `</office:automatic-styles>` +
     `<office:master-styles><style:master-page style:name="Master" style:page-layout-name="pl"/></office:master-styles><office:body><office:presentation>${pages}</office:presentation></office:body></office:document>`;
 }
 
@@ -162,13 +204,13 @@ async function list(u) {
   return out.sort((a, b) => b.updated - a.updated);
 }
 const ready = (req, res, next) => lo.ready() ? next() : res.status(501).json({ error: "LibreOffice no está instalado en el servidor" });
-const empty = k => k === "sheet" ? { rows: Array.from({ length: 30 }, () => Array(12).fill("")), bold: [] } : k === "slides" ? { slides: [{ title: "Título de la presentación", body: "" }] } : { html: "<p><br></p>" };
+const empty = k => k === "sheet" ? { rows: Array.from({ length: 60 }, () => Array(26).fill("")), styles: {} } : k === "slides" ? { theme: "clasico", slides: [{ layout: "title", title: "Título de la presentación", body: "Subtítulo" }, { layout: "content", title: "Título de la diapositiva", body: "Primer punto\nSegundo punto" }] } : { html: "<p><br></p>" };
 const okContent = (k, c) => { if (!c || typeof c !== "object") throw Error("Contenido no válido"); if (JSON.stringify(c).length > MAXJ) throw Error("El documento es demasiado grande"); if (k === "text" && typeof c.html !== "string") throw Error("Contenido no válido"); if (k === "sheet" && !Array.isArray(c.rows)) throw Error("Contenido no válido"); if (k === "slides" && !Array.isArray(c.slides)) throw Error("Contenido no válido"); };
 const dl = (res, name, fmt, kind, buf) => { res.set({ "Content-Type": KINDS[kind][fmt][1], "Content-Disposition": "attachment; filename*=UTF-8''" + encodeURIComponent(name + "." + fmt), "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "sandbox" }); res.send(buf); };
 
 router.get("/api/office/status", need, wrap(async (req, res) => {
   await lo.find();
-  res.json({ available: lo.ready(), formats: Object.fromEntries(Object.entries(KINDS).map(([k, v]) => [k, Object.keys(v).filter(f => !f.startsWith("fo"))])), defaults: DEF, folder: DIR });
+  res.json({ available: lo.ready(), formats: Object.fromEntries(Object.entries(KINDS).map(([k, v]) => [k, Object.keys(v).filter(f => !f.startsWith("fo"))])), defaults: DEF, folder: DIR, themes: THEMES, layouts: LAYOUTS });
 }));
 router.get("/api/office/docs", need, ready, wrap(async (req, res) => res.json({ docs: await list(req.user) })));
 router.post("/api/office/docs", need, ready, wrap(async (req, res) => {
@@ -214,8 +256,8 @@ router.post("/api/office/import", need, ready, wrap(async (req, res) => {
     if (kind === "text") { const h = (await soffice(inp, "html", "text")).toString("utf8"); content = { html: cleanHtml((/<body[^>]*>([\s\S]*)<\/body>/i.exec(h) || [0, h])[1]) || "<p><br></p>" }; }
     else {
       const csv = (await soffice(inp, "csv", "sheet")).toString("utf8"), rows = parseCsv(csv).slice(0, 2000);
-      const w = Math.min(200, Math.max(12, ...rows.map(r => r.length))); content = { rows: rows.map(r => Array.from({ length: w }, (_, i) => r[i] ?? "")), bold: [] };
-      while (content.rows.length < 30) content.rows.push(Array(w).fill(""));
+      const w = Math.min(200, Math.max(26, ...rows.map(r => r.length))); content = { rows: rows.map(r => Array.from({ length: w }, (_, i) => r[i] ?? "")), styles: {} };
+      while (content.rows.length < 60) content.rows.push(Array(w).fill(""));
     }
     const fmt = KINDS[kind][ext] ? ext : DEF[kind], id = crypto.randomBytes(8).toString("hex");
     const d = { id, kind, fmt, name: await unique(req.user, fname(path.basename(f, path.extname(f))), fmt), content, created: now(), updated: now() };
@@ -245,4 +287,4 @@ function parseCsv(t) { // CSV con comillas → filas
 
 if (!process.env.SB_TEST) lo.find().catch(() => { }); // detecta LibreOffice al arrancar para saber si se muestra la opción
 module.exports = router;
-module.exports._t = { render, sheetFile, slidesFile, htmlFile, formula, parseCsv, soffice }; // para pruebas
+module.exports._t = { THEMES, LAYOUTS, render, sheetFile, slidesFile, htmlFile, formula, parseCsv, soffice }; // para pruebas

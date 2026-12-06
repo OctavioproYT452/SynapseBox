@@ -280,14 +280,14 @@ El servidor incluye, sin configuración previa, una página pública `/legal.htm
 - **Historial de accesos:** `GET /api/security/logins?limit=` devuelve los últimos inicios de sesión correctos y fallidos (fecha, IP, dispositivo); se guardan 180 días y 200 por usuario.
 - `GET /api/client/info`: `api` sube a 5 y anuncia `notes`, `logins` y `share-limits`.
 
-### Editor de documentos con LibreOffice (2.30.0)
+### Editor de documentos con LibreOffice (2.30.0, rediseñado en 2.31.0)
 
 Si el servidor tiene **LibreOffice** instalado (el mismo que usa la vista previa; ver [Visor de documentos](#visor-de-documentos)), el menú de usuario muestra **Documentos** (`/office.html`). Sin LibreOffice la opción no aparece y las rutas `/api/office/docs*` responden 501.
 
-- **Tres tipos de documento:**
-  - **Texto:** editor enriquecido (estilos, fuentes, tamaño, color, resaltado, listas, alineación, enlaces, imágenes, tablas, buscar y reemplazar, contador de palabras).
-  - **Hoja de cálculo:** cuadrícula con barra de fórmulas, formato negrita, filas y columnas, ordenar y funciones (`SUM AVERAGE MIN MAX COUNT COUNTA PRODUCT ROUND ABS SQRT INT MOD POWER IF AND OR NOT CONCAT LEN UPPER LOWER PI`, operadores `+ - * / ^ & %` y comparaciones).
-  - **Presentación:** diapositivas con título y viñetas, vista previa, duplicar y reordenar.
+- **Tres tipos de documento**, con un aspecto parecido a Office (cinta de opciones con pestañas, barra de estado y color propio de cada tipo):
+  - **Texto (estilo Word):** hoja tipo A4 sobre fondo gris, pestañas Inicio / Insertar / Vista; fuente y tamaño en pt (8-72), negrita, cursiva, subrayado, tachado, super/subíndice, color y resaltado, listas, sangrías, alineación, estilos (Título 1-3, cita, código), tablas, imágenes, enlaces, línea, salto de página, símbolos, fecha, zoom, buscar y reemplazar y contador de palabras y caracteres.
+  - **Hoja de cálculo (estilo Excel):** 60 filas × 26 columnas (A-Z) con cabeceras, barra de fórmulas y cuadro de nombre, selección de rangos con ratón o Mayús+flechas, edición en la propia celda (Enter, Tab, F2 o escribir directamente), copiar y pegar con tabuladores (compatible con Excel y LibreOffice), deshacer/rehacer, negrita, cursiva, subrayado, alineación, color de fuente y de relleno, insertar y eliminar filas y columnas, ordenar, Autosuma y barra de estado con promedio, recuento y suma de la selección. Funciones: `SUM AVERAGE MIN MAX COUNT COUNTA PRODUCT ROUND ABS SQRT INT MOD POWER IF AND OR NOT CONCAT LEN UPPER LOWER PI`, operadores `+ - * / ^ & %` y comparaciones. Los estilos de celda se exportan a xlsx, ods y pdf.
+  - **Presentación (estilo PowerPoint):** miniaturas a la izquierda, diapositiva editable en grande (se escribe directamente sobre ella), **10 diseños predeterminados** (Clásico, Oscuro, Océano, Bosque, Atardecer, Corporativo, Minimalista, Pastel, Neón y Papel) en la pestaña Diseño, **4 disposiciones** (Portada, Título y contenido, Dos columnas y Sección), duplicar, mover y eliminar diapositivas y **modo presentación** a pantalla completa (flechas, Espacio y Esc). El tema se aplica también al exportar a pptx, odp, pdf o imágenes.
 - **Autoguardado cada 30 s** (solo si hay cambios; también con **Guardar ahora** o Ctrl+S). Cada documento se guarda en `Documentos/` dentro de la carpeta del usuario: el contenido editable en `Documentos/.sbdocs/<id>.json` y el archivo real (`.docx`, `.xlsx`, `.pptx`, o el formato elegido en el desplegable) generado con LibreOffice después de cada guardado. El espacio que ocupan cuenta en la cuota del usuario.
 - **Exportar** (descargar o guardar una copia en `Documentos/`) a todos los formatos que LibreOffice admite para ese tipo:
   - Texto: `odt docx doc rtf txt html pdf epub`.
