@@ -139,7 +139,7 @@ fn render(buf: &gtk::TextBuffer, text: &str) {
         match bl { "# " => base.push("h1"), "## " => base.push("h2"), "### " => base.push("h3"), "> " => base.push("q"), "" => {}, "- " => { base.push("li"); prefix = "• ".into(); } o => { base.push("li"); prefix = o.to_string(); } }
         let ch: Vec<char> = body.chars().collect(); let (mut b, mut i, mut u, mut s) = (false, false, false, false); let mut seg = prefix; let mut k = 0;
         let at = |k: usize, m: &str| m.chars().enumerate().all(|(j, c)| ch.get(k + j) == Some(&c));
-        let mut flush = |seg: &mut String, b: bool, i: bool, u: bool, s: bool| {
+        let flush = |seg: &mut String, b: bool, i: bool, u: bool, s: bool| {
             if seg.is_empty() { return } let mut t = base.clone(); if b { t.push("b") } if i { t.push("i") } if u { t.push("u") } if s { t.push("s") }
             let mut e = buf.end_iter(); buf.insert_with_tags_by_name(&mut e, seg, &t); seg.clear(); };
         while k < ch.len() {
@@ -309,7 +309,7 @@ fn sheet_body(c: &Ctx, d: &Value, mark: Rc<dyn Fn()>) -> (gtk::Widget, Rc<dyn Fn
     let ui = Rc::new(SheetUi { sh: RefCell::new(Sh { rows, styles, a: (0, 0), e: (0, 0), dr, dc, undo: vec![], redo: vec![] }), grid: gtk::Grid::new(), cells: RefCell::new(vec![]), fx: fx.clone(), pos: pos.clone(), mark, win: c.win.clone() });
     ui.grid.set_focusable(true); ui.rebuild();
     let (r, rs) = ribbon();
-    macro_rules! t { ($l:expr, $tip:expr, $body:expr) => {{ let u = ui.clone(); r.append(&tb($l, $tip, move || { let f: &dyn Fn(&Rc<SheetUi>) = &$body; f(&u) })); }}; }
+    macro_rules! t { ($l:expr, $tip:expr, |$u:ident| $body:expr) => {{ let $u = ui.clone(); r.append(&tb($l, $tip, move || { let $u = &$u; $body })); }}; }
     t!("↶", "Deshacer", |u| u.undo(false)); t!("↷", "Rehacer", |u| u.undo(true)); r.append(&sep());
     t!("N", "Negrita", |u| u.toggle(f_b)); t!("K", "Cursiva", |u| u.toggle(f_i)); t!("S", "Subrayado", |u| u.toggle(f_u)); r.append(&sep());
     t!("⬅", "Izquierda", |u| u.style(|s| s.a = Some('l'))); t!("↔", "Centrar", |u| u.style(|s| s.a = Some('c'))); t!("➡", "Derecha", |u| u.style(|s| s.a = Some('r')));
@@ -425,7 +425,7 @@ fn slides_body(c: &Ctx, d: &Value, mark: Rc<dyn Fn()>) -> (gtk::Widget, Rc<dyn F
     if let Some(p) = st.themes.iter().position(|t| t.id == *ui.theme.borrow()) { themedd.set_selected(p as u32); }
     { let u = ui.clone(); themedd.connect_selected_notify(move |d| { if let Some(t) = u.st.themes.get(d.selected() as usize) { *u.theme.borrow_mut() = t.id.clone(); u.redraw(); (u.mark)(); } }); }
     let (r, rs) = ribbon();
-    macro_rules! t { ($l:expr, $tip:expr, $body:expr) => {{ let u = ui.clone(); r.append(&tb($l, $tip, move || { let f: &dyn Fn(&Rc<SlUi>) = &$body; f(&u) })); }}; }
+    macro_rules! t { ($l:expr, $tip:expr, |$u:ident| $body:expr) => {{ let $u = ui.clone(); r.append(&tb($l, $tip, move || { let $u = &$u; $body })); }}; }
     t!("+ Diapositiva", "Nueva diapositiva", |u| { let i = u.cur.get() + 1; u.slides.borrow_mut().insert(i, Sl { layout: "content".into(), title: String::new(), body: String::new(), body2: String::new() }); u.select(i); (u.mark)(); });
     t!("Duplicar", "Duplicar", |u| { let i = u.cur.get(); let s = u.slides.borrow()[i].clone(); u.slides.borrow_mut().insert(i + 1, s); u.select(i + 1); (u.mark)(); });
     t!("Eliminar", "Eliminar", |u| { let i = u.cur.get(); if u.slides.borrow().len() > 1 { u.slides.borrow_mut().remove(i); u.select(i.saturating_sub(1)); (u.mark)(); } });
@@ -467,7 +467,7 @@ impl L {
             col.append(&dim(&format!("{} · .{} · {}", KINDS.iter().find(|k| k.0 == d.kind).map(|k| k.1).unwrap_or(""), d.fmt, when(d.updated)))); r.append(&col);
             let (me, id) = (self.clone(), d.id.clone()); let o = btn("Abrir", ""); o.set_valign(gtk::Align::Center); o.connect_clicked(move |_| me.open(&id)); r.append(&o);
             let (me, id) = (self.clone(), d.id.clone()); let x = btn("Eliminar", "flat"); x.set_valign(gtk::Align::Center);
-            x.connect_clicked(move |_| { let (m2, id) = (me.clone(), id.clone()); confirm(&me.win, "El documento se eliminará del servidor.", move || { let (m3, id, c) = (m2.clone(), id.clone(), Config::load()); bg(move || Api::new(&c.server, &c.token).doc_delete(&id), move |_| m3.load()); }); });
+            x.connect_clicked(move |_| { let (m2, id) = (me.clone(), id.clone()); tools::confirm(&me.win, "El documento se eliminará del servidor.", move || { let (m3, id, c) = (m2.clone(), id.clone(), Config::load()); bg(move || Api::new(&c.server, &c.token).doc_delete(&id), move |_| m3.load()); }); });
             r.append(&x); self.list.append(&r);
         }
     }

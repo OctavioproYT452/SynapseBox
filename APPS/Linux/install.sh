@@ -32,13 +32,17 @@ command -v cargo >/dev/null 2>&1 || { echo "No se encontró «cargo» (Rust)."; 
 command -v cc >/dev/null 2>&1 || command -v gcc >/dev/null 2>&1 || { echo "No se encontró un compilador de C."; hint; exit 1; }
 pkg-config --exists gtk4 2>/dev/null || { echo "No se encontraron los archivos de desarrollo de GTK 4."; hint; exit 1; }
 
-echo "==> Compilando para este equipo (la primera vez descarga las librerías y puede tardar varios minutos)…"
+# SB_TARGET_DIR: carpeta de compilación que se conserva entre actualizaciones (así las librerías ya compiladas no se vuelven a compilar ni a descargar)
+[ -n "${SB_TARGET_DIR:-}" ] && export CARGO_TARGET_DIR="$SB_TARGET_DIR"
+TARGET="${CARGO_TARGET_DIR:-target}"
+echo "==> Compilando para este equipo (la primera vez descarga y compila las librerías; las siguientes veces solo compila la app)…"
 export RUSTFLAGS="${RUSTFLAGS:-} -C target-cpu=native"
-cargo build --release
+# primero sin red (usa las librerías que ya están en la caché de cargo); solo si faltan alguna, las descarga
+cargo build --release --offline 2>/dev/null || cargo build --release
 
 BIN="$PREFIX/bin/synapsebox-linux"
 echo "==> Instalando en $PREFIX"
-install -Dm755 target/release/synapsebox-linux "$BIN.new"
+install -Dm755 "$TARGET/release/synapsebox-linux" "$BIN.new"
 mv -f "$BIN.new" "$BIN"   # reemplazo atómico: funciona aunque la app esté abierta
 ln -sf synapsebox-linux "$PREFIX/bin/sbox"   # comando de terminal: «sbox help»
 install -Dm644 data/sbox.bash "$PREFIX/share/bash-completion/completions/sbox"

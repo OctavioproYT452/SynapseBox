@@ -483,7 +483,7 @@ fn build_updates(refreshers: &Rc<RefCell<Vec<Box<dyn Fn()>>>>) -> gtk::Widget {
     let c = card(None); c.set_margin_bottom(12);
     let status = lbl("Pulsa «Buscar actualizaciones»."); let check = btn("Buscar actualizaciones", "suggested-action"); let install = btn("Descargar, compilar e instalar", ""); install.set_visible(false);
     c.append(&status); c.append(&check); c.append(&install);
-    c.append(&dim("Cada actualización se descarga como código fuente y se compila en este equipo, optimizada para tu procesador. Necesita Rust (cargo) y las librerías de GTK 4 (las mismas de la instalación) y puede tardar unos minutos."));
+    c.append(&dim("Cada actualización se descarga como código fuente y se compila en este equipo, optimizada para tu procesador. Necesita Rust (cargo) y las librerías de GTK 4 (las mismas de la instalación). La primera vez compila también las librerías (varios minutos); después se conservan y las actualizaciones solo compilan la app, sin volver a descargar nada."));
     let tv = gtk::TextView::builder().editable(false).monospace(true).wrap_mode(gtk::WrapMode::WordChar).build();
     let sw = gtk::ScrolledWindow::builder().child(&tv).min_content_height(220).build(); sw.set_visible(false); c.append(&sw);
     body.append(&c);

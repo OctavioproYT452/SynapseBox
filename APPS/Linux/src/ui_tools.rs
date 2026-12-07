@@ -27,7 +27,7 @@ fn buttons(b: &gtk::Box, items: Vec<(&str, &str, Box<dyn Fn()>)>) {
     for (t, style, f) in items { let x = btn(t, style); x.connect_clicked(move |_| f()); r.append(&x); }
     b.append(&r);
 }
-fn confirm(win: &gtk::ApplicationWindow, text: &str, yes: impl Fn() + 'static) {
+pub(super) fn confirm(win: &gtk::ApplicationWindow, text: &str, yes: impl Fn() + 'static) {
     let (w, b) = modal(win, "¿Seguro?"); b.append(&lbl(text));
     let (w1, w2) = (w.clone(), w.clone());
     buttons(&b, vec![("Cancelar", "flat", cb(move || w1.close())), ("Aceptar", "", cb(move || { yes(); w2.close(); }))]);

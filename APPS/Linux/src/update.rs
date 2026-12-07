@@ -80,8 +80,9 @@ pub fn install(rel: &Release, log: &mut dyn FnMut(&str)) -> R<()> {
     if !writable {
         return Err(Fail::Io(format!("La app está instalada en {0}, donde hace falta administrador. Ejecuta en una terminal:\n  cd '{1}' && sudo ./install.sh --prefix '{0}'", prefix.display(), src.display())));
     }
-    log("Compilando para este equipo (puede tardar unos minutos) …");
+    log(if cache_dir().join("build").join("release").exists() { "Compilando solo la app (las librerías ya están compiladas) …" } else { "Compilando para este equipo (la primera vez incluye las librerías; las siguientes actualizaciones serán mucho más rápidas) …" });
     let mut child = Command::new("bash").arg("install.sh").arg("--prefix").arg(&prefix).arg("--update").current_dir(&src)
+        .env("SB_TARGET_DIR", cache_dir().join("build"))  // se conserva entre actualizaciones: las librerías no se recompilan
         .stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| Fail::Io(format!("No se pudo ejecutar install.sh: {}", e)))?;
     let err = child.stderr.take();
     let t = std::thread::spawn(move || { let mut v = Vec::new(); if let Some(e) = err { for l in BufReader::new(e).lines().flatten() { v.push(l); } } v });

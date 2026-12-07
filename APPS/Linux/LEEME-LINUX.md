@@ -55,6 +55,11 @@ La app mira la carpeta **`APPS/Linux/dist`** de la rama `main` de `OctavioproYT4
 
 `./uninstall.sh` (añade `--purge` para borrar también ajustes y estado; tus archivos no se tocan).
 
+## Novedades 1.7.1
+
+- Corregido el error de compilación de la sección Documentos (`confirm` no era accesible).
+- **Actualizaciones mucho más rápidas:** la carpeta de compilación ahora se conserva en `~/.cache/synapsebox/build`, así que solo la primera actualización compila las librerías de Rust; las siguientes compilan únicamente la app. Además, `install.sh` intenta compilar primero **sin red** (con las librerías ya guardadas en la caché de cargo) y solo descarga si falta alguna. Si compilas a mano, puedes usar `SB_TARGET_DIR=ruta ./install.sh` para lo mismo.
+
 ## Novedades 1.7.0
 
 Paridad con Android 1.12.0, Windows 1.6.0 y el editor web 2.31. Nueva página **Documentos** (y mosaico en Inicio); necesita servidor 2.30+ con LibreOffice:
