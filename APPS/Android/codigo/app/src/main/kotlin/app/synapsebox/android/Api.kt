@@ -357,7 +357,7 @@ object Api {
         for (k in listOf("text", "sheet", "slides")) { val a = f?.optJSONArray(k); m[k] = (0 until (a?.length() ?: 0)).map { a!!.getString(it) } }
         val th = j.optJSONArray("themes").mapObj { Theme(it.optString("id"), it.optString("name"), col(it.optString("bg"), -1), col(it.optString("title"), -16777216), col(it.optString("text"), -16777216), col(it.optString("accent"), -16776961), it.optString("font"), it.optString("deco")) }
         val lj = j.optJSONObject("layouts"); val ly = ArrayList<SlideLayout>()
-        for (k in lj?.keys() ?: emptyList<String>().iterator()) { val o = lj!!.getJSONObject(k); ly.add(SlideLayout(k, o.optString("name"), o.optBoolean("sec"), geo(o.optJSONObject("t"))!!, geo(o.optJSONObject("b")), geo(o.optJSONObject("c")))) }
+        for (k in lj?.keys() ?: emptyList<String>().iterator()) { val o = lj!!.getJSONObject(k); ly.add(SlideLayout(k, o.optString("name"), (o.optBoolean("sec") || o.optInt("sec") == 1), geo(o.optJSONObject("t"))!!, geo(o.optJSONObject("b")), geo(o.optJSONObject("c")))) }
         return OfficeStatus(j.optBoolean("available"), m, th, ly)
     }
     fun docs(): List<DocInfo> = getJ("api/office/docs").optJSONArray("docs").mapObj { DocInfo(it.optString("id"), it.optString("name"), it.optString("kind"), it.optString("fmt"), it.optLong("updated")) }

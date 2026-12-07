@@ -112,15 +112,10 @@ class DocEditorActivity : SecureActivity() {
     private var text: EditText? = null
     private var zoom = 1f
     // hoja
-    private var rows = ArrayList<ArrayList<String>>()
-    private var styles = JSONObject()
-    private var dr = 0; private var dc = 0
-    private var ar = 0; private var ac = 0; private var er = 0; private var ec = 0
+    private val sm = SheetModel()
+    private var sv: SheetView? = null
     private var fx: EditText? = null
     private var quiet = false
-    private val cells = HashMap<Int, TextView>()
-    private var grid: TableLayout? = null
-    private val recalc = Runnable { refreshCells() }
     // presentación
     private var theme = "clasico"
     private var slides = ArrayList<Slide>()
@@ -188,20 +183,16 @@ class DocEditorActivity : SecureActivity() {
         layoutParams = LinearLayout.LayoutParams(-2, -2).apply { marginEnd = px(6) }; setOnClickListener { f() }
     }
     private val PALETTE = listOf("Negro" to 0xFF000000.toInt(), "Rojo" to 0xFFC00000.toInt(), "Naranja" to 0xFFED7D31.toInt(), "Amarillo" to 0xFFFFD966.toInt(), "Verde" to 0xFF217346.toInt(), "Azul" to 0xFF2B579A.toInt(), "Morado" to 0xFF7030A0.toInt(), "Gris" to 0xFF7F7F7F.toInt(), "Blanco" to 0xFFFFFFFF.toInt())
-    private fun pickColor(title: String, f: (Int) -> Unit) {
-        AlertDialog.Builder(this).setTitle(title).setItems(PALETTE.map { it.first }.toTypedArray()) { _, i -> f(PALETTE[i].second) }.show()
+    private fun pickColor(title: String, none: Boolean = false, f: (Int) -> Unit) {
+        val names = PALETTE.map { it.first } + (if (none) listOf("Sin color") else emptyList())
+        AlertDialog.Builder(this).setTitle(title).setItems(names.toTypedArray()) { _, i -> f(if (i < PALETTE.size) PALETTE[i].second else 0) }.show()
     }
 
     // ---------- construcción según el tipo ----------
     private fun build(c: JSONObject) {
         area.removeAllViews()
         when (kind) {
-            "sheet" -> {
-                styles = c.optJSONObject("styles") ?: JSONObject()
-                c.optJSONArray("bold")?.let { b -> for (k in 0 until b.length()) { val key = b.getString(k); val o = styles.optJSONObject(key) ?: JSONObject(); o.put("b", 1); styles.put(key, o) } }
-                val a = c.getJSONArray("rows"); rows = ArrayList((0 until a.length()).map { r -> val x = a.getJSONArray(r); ArrayList((0 until x.length()).map { x.optString(it) }) })
-                sheetUi()
-            }
+            "sheet" -> { loadSheet(c); sheetUi() }
             "slides" -> {
                 theme = c.optString("theme", "clasico").ifEmpty { "clasico" }
                 val a = c.getJSONArray("slides")
@@ -242,7 +233,7 @@ class DocEditorActivity : SecureActivity() {
                 "Tamaño" to { sizeDlg() }, "Estilo" to { styleDlg() },
                 "⯇" to { align(Layout.Alignment.ALIGN_NORMAL) }, "≡" to { align(Layout.Alignment.ALIGN_CENTER) }, "⯈" to { align(Layout.Alignment.ALIGN_OPPOSITE) }, "• Lista" to { bullet() }, "1. Lista" to { numbered() }),
             "Insertar" to listOf("🔗 Enlace" to { linkDlg() }, "― Línea" to { insert("\n──────────────\n") }, "Fecha" to { insert(java.text.DateFormat.getDateInstance().format(Date())) }, "Símbolo" to { symDlg() }, "Tabla / imagen (web)" to { toast("Las tablas e imágenes se insertan desde el navegador"); Browse.open(this, Prefs.server + "/office.html") }),
-            "Vista" to listOf("A−" to { zoom = (zoom - .1f).coerceAtLeast(.6f); e.textSize = 16f * zoom }, "A+" to { zoom = (zoom + .1f).coerceAtMost(2f); e.textSize = 16f * zoom }, "🔍 Buscar y reemplazar" to { findDlg() })
+            "Vista" to listOf("A−" to { zoom = (zoom - .1f).coerceAtLeast(.6f); e.textSize = 16f * zoom; Unit }, "A+" to { zoom = (zoom + .1f).coerceAtMost(2f); e.textSize = 16f * zoom; Unit }, "🔍 Buscar y reemplazar" to { findDlg() })
         ))
         wordCount(); started()
     }
@@ -288,127 +279,119 @@ class DocEditorActivity : SecureActivity() {
         val a = input(v, "Buscar"); val b = input(v, "Reemplazar por")
         AlertDialog.Builder(this).setTitle("Buscar y reemplazar").setView(v).setPositiveButton("Reemplazar todo") { _, _ ->
             val f = a.text.toString(); if (f.isEmpty()) return@setPositiveButton; val ed = text!!.text; var n = 0; var i = ed.toString().indexOf(f)
-            while (i >= 0) { ed.replace(i, i + f.length, b.text.toString()); n++; i = ed.toString().indexOf(f, i + b.text.length) }
+            while (i >= 0) { ed.replace(i, i + f.length, b.text.toString()); n++; i = ed.toString().indexOf(f, i + b.text.toString().length) }
             toast("$n reemplazos"); if (n > 0) mark()
         }.setNegativeButton("Cancelar", null).show()
     }
 
     // ===================== HOJA DE CÁLCULO (estilo Excel) =====================
     private fun colName(n: Int) = SheetEngine.colName(n)
-    private fun sty(r: Int, c: Int): JSONObject? = styles.optJSONObject("$r,$c")
-    private fun rng() = intArrayOf(minOf(ar, er), minOf(ac, ec), maxOf(ar, er), maxOf(ac, ec))
-    private fun sheetUi() {
-        var lr = 0; var lc = 0
-        for ((r, row) in rows.withIndex()) for ((c, v) in row.withIndex()) if (v.isNotEmpty()) { lr = maxOf(lr, r); lc = maxOf(lc, c) }
-        dr = minOf(rows.size, maxOf(lr + 15, 20)); dc = minOf(rows[0].size, maxOf(lc + 3, 8))
-        val f = input(area, "Celda A1", InputType.TYPE_CLASS_TEXT); fx = f
-        f.addTextChangedListener(watch { if (!quiet) { val v = f.text.toString(); if (rows[ar][ac] != v) { rows[ar][ac] = v; mark(); h.removeCallbacks(recalc); h.postDelayed(recalc, 500) } } })
-        val hs = HorizontalScrollView(this); val tb = TableLayout(this); hs.addView(tb); area.addView(hs)
-        val more = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        val m1 = btn(more, "Mostrar más filas", 1) { if (dr < rows.size) dr = minOf(rows.size, dr + 10) else { rows.add(ArrayList(List(rows[0].size) { "" })); dr++; mark() }; redraw() }
-        val m2 = btn(more, "Más columnas", 1) { if (dc < rows[0].size) dc = minOf(rows[0].size, dc + 4) else { rows.forEach { it.add("") }; dc++; mark() }; redraw() }
-        m1.layoutParams = LinearLayout.LayoutParams(0, -2, 1f); m2.layoutParams = LinearLayout.LayoutParams(0, -2, 1f); area.addView(more)
-        grid = tb
-        ribbon(listOf(
-            "Inicio" to listOf("N" to { tog("b") }, "K" to { tog("i") }, "S" to { tog("u") },
-                "Color" to { pickColor("Color de fuente") { c -> fmt { it.put("fg", hex(c)) } } }, "Relleno" to { pickColor("Color de relleno") { c -> fmt { it.put("bg", hex(c)) } } },
-                "⯇" to { fmt { it.put("a", "l") } }, "≡" to { fmt { it.put("a", "c") } }, "⯈" to { fmt { it.put("a", "r") } },
-                "+ Fila" to { insRow() }, "+ Columna" to { insCol() }, "− Fila" to { delRow() }, "− Columna" to { delCol() }, "Borrar" to { clearR(false) }, "Quitar formato" to { clearR(true) }),
-            "Fórmulas" to listOf("Σ Autosuma" to { autosum() }, "ƒx Función" to { fnDlg() }),
-            "Datos" to listOf("Ordenar A→Z" to { sort(1) }, "Ordenar Z→A" to { sort(-1) })
-        ))
-        redraw(); started()
+    private var snapped = false
+    private fun argb(s: String?): Int = try { if (s != null && s.startsWith("#")) Color.parseColor(s) else 0 } catch (e: Exception) { 0 }
+    private fun loadSheet(c: JSONObject) {
+        val a = c.optJSONArray("rows"); var wide = 0
+        if (a != null) for (r in 0 until minOf(a.length(), SheetModel.MAXR)) {
+            val x = a.optJSONArray(r) ?: continue; wide = maxOf(wide, x.length())
+            for (k in 0 until minOf(x.length(), SheetModel.MAXC)) if (!x.isNull(k)) { val v = x.optString(k); if (v.isNotEmpty()) sm.set(r, k, v) }
+        }
+        sm.rows = maxOf(60, minOf(SheetModel.MAXR, a?.length() ?: 0)); sm.cols = maxOf(26, minOf(SheetModel.MAXC, wide))
+        c.optJSONObject("styles")?.let { o -> for (key in o.keys()) {
+            val p = key.split(","); val r = p.getOrNull(0)?.toIntOrNull() ?: continue; val cc = p.getOrNull(1)?.toIntOrNull() ?: continue; val s = o.optJSONObject(key) ?: continue
+            if (r >= SheetModel.MAXR || cc >= SheetModel.MAXC) continue
+            val st = CellStyle(s.optInt("b") == 1, s.optInt("i") == 1, s.optInt("u") == 1, s.optString("a").firstOrNull() ?: ' ', argb(s.optString("fg")), argb(s.optString("bg")))
+            if (!st.isEmpty()) sm.styles[r * SheetModel.K + cc] = st
+        } }
+        c.optJSONArray("bold")?.let { b -> for (k in 0 until b.length()) { val p = b.optString(k).split(","); val r = p.getOrNull(0)?.toIntOrNull() ?: continue; val cc = p.getOrNull(1)?.toIntOrNull() ?: continue; sm.styles.getOrPut(r * SheetModel.K + cc) { CellStyle() }.b = true } }
+    }
+    private fun sheetJson(): JSONObject {
+        val nr = minOf(SheetModel.MAXR, maxOf(60, sm.usedRows() + 5)); val nc = minOf(SheetModel.MAXC, maxOf(26, sm.usedCols() + 1))
+        val rows = JSONArray(); for (r in 0 until nr) { val x = JSONArray(); for (c in 0 until nc) x.put(sm.get(r, c)); rows.put(x) }
+        val st = JSONObject()
+        for ((k, s) in sm.styles) { val o = JSONObject(); if (s.b) o.put("b", 1); if (s.i) o.put("i", 1); if (s.u) o.put("u", 1); if (s.a != ' ') o.put("a", s.a.toString()); if (s.fg != 0) o.put("fg", hex(s.fg)); if (s.bg != 0) o.put("bg", hex(s.bg)); st.put("${k / SheetModel.K},${k % SheetModel.K}", o) }
+        return JSONObject().put("rows", rows).put("styles", st)
     }
     private fun hex(c: Int) = String.format("#%06x", c and 0xFFFFFF)
-    private fun cellBg(on: Boolean, fill: Int?) = GradientDrawable().apply {
-        setStroke(if (on) px(2) else 1, if (on) kc else 0x33888888); if (fill != null) setColor(fill) else if (on) setColor(0x22888888)
+    private fun sel(): IntArray = sv?.rect() ?: intArrayOf(0, 0, 0, 0)
+    private fun sheetUi() {
+        val f = input(area, "Celda A1", InputType.TYPE_CLASS_TEXT); fx = f
+        f.setSingleLine(true); f.imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_DONE
+        val view = SheetView(this, sm, kc, onSurf, surf); sv = view
+        area.addView(view, LinearLayout.LayoutParams(-1, (resources.displayMetrics.heightPixels - px(340)).coerceAtLeast(px(300))))
+        view.onSelect = { onPick() }
+        view.onEdit = { f.requestFocus(); f.setSelection(f.text?.length ?: 0) }
+        f.setOnEditorActionListener { _, _, _ -> view.move(1, 0); view.requestFocus(); true }
+        f.addTextChangedListener(watch { if (!quiet) {
+            val v = f.text.toString(); val r = view.ar; val c = view.ac
+            if (sm.get(r, c) != v) { if (!snapped) { sm.snap(); snapped = true }; sm.set(r, c, v); mark(); view.invalidate(); stats() }
+        } })
+        label(area, "Toca una celda · doble toque para escribir · pulsación larga y arrastra para elegir un rango · pellizca para el zoom.", 12f, alpha = .6f, top = 6)
+        ribbon(listOf(
+            "Inicio" to listOf("↶" to { undoRedo(true) }, "↷" to { undoRedo(false) },
+                "N" to { tog({ it.b }, { s, v -> s.b = v }) }, "K" to { tog({ it.i }, { s, v -> s.i = v }) }, "S" to { tog({ it.u }, { s, v -> s.u = v }) },
+                "Color" to { pickColor("Color de fuente", true) { c -> fmtSel { it.fg = c } } }, "Relleno" to { pickColor("Color de relleno", true) { c -> fmtSel { it.bg = c } } },
+                "⯇" to { fmtSel { it.a = 'l' } }, "≡" to { fmtSel { it.a = 'c' } }, "⯈" to { fmtSel { it.a = 'r' } },
+                "Copiar" to { copySel(false) }, "Cortar" to { copySel(true) }, "Pegar" to { pasteSel() },
+                "+ Fila" to { insRow() }, "+ Columna" to { insCol() }, "− Fila" to { delRow() }, "− Columna" to { delCol() }, "Borrar" to { clearSel(false) }, "Quitar formato" to { clearSel(true) }),
+            "Fórmulas" to listOf("Σ Autosuma" to { autosum() }, "ƒx Función" to { fnDlg() }),
+            "Datos" to listOf("Ordenar A→Z" to { sortSel(1) }, "Ordenar Z→A" to { sortSel(-1) }),
+            "Vista" to listOf("Ir a celda…" to { gotoDlg() }, "⇱ Inicio" to { view.select(0, 0); view.ensureVisible(0, 0) })
+        ))
+        onPick(); started()
     }
-    private fun inSel(r: Int, c: Int): Boolean { val s = rng(); return r in s[0]..s[2] && c in s[1]..s[3] }
-    private fun paint(tv: TextView, r: Int, c: Int, cache: HashMap<Int, Any>) {
-        val v = SheetEngine.value(rows, r, c, cache); val s = sty(r, c)
-        tv.text = if (rows[r][c].isEmpty()) "" else SheetEngine.show(v)
-        val style = (if (s?.optInt("b") == 1) Typeface.BOLD else 0) or (if (s?.optInt("i") == 1) Typeface.ITALIC else 0)
-        tv.setTypeface(null, style); tv.paintFlags = if (s?.optInt("u") == 1) tv.paintFlags or android.graphics.Paint.UNDERLINE_TEXT_FLAG else tv.paintFlags and android.graphics.Paint.UNDERLINE_TEXT_FLAG.inv()
-        val fg = s?.optString("fg").orEmpty(); tv.setTextColor(if (fg.startsWith("#")) Color.parseColor(fg) else onSurf)
-        tv.gravity = Gravity.CENTER_VERTICAL or when (s?.optString("a")) { "c" -> Gravity.CENTER_HORIZONTAL; "r" -> Gravity.END; "l" -> Gravity.START; else -> if (v is Double) Gravity.END else Gravity.START }
-        val bgs = s?.optString("bg").orEmpty()
-        tv.background = cellBg(r == ar && c == ac, if (bgs.startsWith("#")) Color.parseColor(bgs) else if (inSel(r, c) && !(r == ar && c == ac)) 0x33888888 else null)
-    }
-    private fun refreshCells() {
-        val cache = HashMap<Int, Any>()
-        for ((k, tv) in cells) paint(tv, k / 1000, k % 1000, cache)
+    private fun onPick() {
+        val v = sv ?: return; quiet = true; fx?.setText(sm.get(v.ar, v.ac)); fx?.setSelection(fx?.text?.length ?: 0); quiet = false; snapped = false
+        ((fx?.parent as? View)?.parent as? com.google.android.material.textfield.TextInputLayout)?.hint = "Celda " + colName(v.ac) + (v.ar + 1)
         stats()
     }
     private fun stats() {
-        val s = rng(); val cache = HashMap<Int, Any>(); val n = ArrayList<Double>()
-        for (r in s[0]..s[2]) for (c in s[1]..s[3]) { val v = SheetEngine.value(rows, r, c, cache); if (v is Double) n.add(v) }
-        info(if (s[0] == s[2] && s[1] == s[3]) "${colName(ac)}${ar + 1} · listo" else "Promedio: ${SheetEngine.show(if (n.isEmpty()) 0.0 else n.sum() / n.size)}   Recuento: ${n.size}   Suma: ${SheetEngine.show(n.sum())}")
+        val s = sel(); val v = sv ?: return
+        if (s[0] == s[2] && s[1] == s[3]) { info("${colName(v.ac)}${v.ar + 1} · ${sm.rows} filas × ${sm.cols} columnas"); return }
+        var n = 0; var sum = 0.0
+        for (k in sm.cells.keys) { val r = k / SheetModel.K; val c = k % SheetModel.K; if (r in s[0]..s[2] && c in s[1]..s[3]) { val x = sm.value(r, c); if (x is Double) { n++; sum += x } } }
+        info("Promedio: ${SheetEngine.show(if (n == 0) 0.0 else sum / n)}   Recuento: $n   Suma: ${SheetEngine.show(sum)}")
     }
-    private fun select(r: Int, c: Int, extend: Boolean) {
-        if (extend) { er = r; ec = c } else { ar = r; ac = c; er = r; ec = c }
-        quiet = true; fx?.setText(rows[ar][ac]); fx?.setSelection(fx?.text?.length ?: 0); quiet = false
-        ((fx?.parent as? View)?.parent as? com.google.android.material.textfield.TextInputLayout)?.hint = "Celda " + colName(ac) + (ar + 1)
-        refreshCells()
+    private fun changed() { mark(); sv?.invalidate(); onPick() }
+    private fun undoRedo(undo: Boolean) { if (if (undo) sm.undo() else sm.redo()) changed() }
+    private fun fmtSel(f: (CellStyle) -> Unit) { val s = sel(); sm.snap(); sm.format(s[0], s[1], s[2], s[3], f); mark(); sv?.invalidate() }
+    private fun tog(get: (CellStyle) -> Boolean, set: (CellStyle, Boolean) -> Unit) { val s = sel(); val on = !(sm.styleAt(s[0], s[1])?.let(get) ?: false); fmtSel { set(it, on) } }
+    private fun clearSel(onlyStyle: Boolean) { val s = sel(); sm.snap(); sm.clear(s[0], s[1], s[2], s[3], onlyStyle); changed() }
+    private fun insRow() { val s = sel(); sm.snap(); sm.insertRows(s[0], s[2] - s[0] + 1); changed() }
+    private fun insCol() { val s = sel(); sm.snap(); sm.insertCols(s[1], s[3] - s[1] + 1); changed() }
+    private fun delRow() { val s = sel(); sm.snap(); sm.deleteRows(s[0], s[2] - s[0] + 1); sv?.select(minOf(s[0], sm.rows - 1), s[1]); changed() }
+    private fun delCol() { val s = sel(); sm.snap(); sm.deleteCols(s[1], s[3] - s[1] + 1); sv?.select(s[0], minOf(s[1], sm.cols - 1)); changed() }
+    private fun clip() = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
+    private fun copySel(cut: Boolean) {
+        val s = sel(); clip().setPrimaryClip(android.content.ClipData.newPlainText("hoja", sm.toTsv(s[0], s[1], s[2], s[3])))
+        if (cut) clearSel(false) else toast("Copiado")
     }
-    private fun redraw() {
-        val tb = grid ?: return; tb.removeAllViews(); cells.clear()
-        if (ar >= dr) { ar = 0; er = 0 }; if (ac >= dc) { ac = 0; ec = 0 }
-        val w = px(96); val hgt = px(40)
-        val head = TableRow(this); head.addView(TextView(this).apply { minWidth = px(34) })
-        for (c in 0 until dc) head.addView(TextView(this).apply { text = colName(c); gravity = Gravity.CENTER; setTextColor(Color.WHITE); setBackgroundColor(kc); textSize = 12f; width = w; setPadding(0, px(4), 0, px(4)) })
-        tb.addView(head)
-        for (ri in 0 until dr) {
-            val tr = TableRow(this)
-            tr.addView(TextView(this).apply { text = "${ri + 1}"; alpha = .7f; textSize = 12f; gravity = Gravity.CENTER; minWidth = px(34); setBackgroundColor(0x22888888) })
-            for (ci in 0 until dc) tr.addView(TextView(this).apply {
-                textSize = 13f; maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
-                width = w; height = hgt; setPadding(px(6), 0, px(6), 0)
-                setOnClickListener { select(ri, ci, false) }
-                setOnLongClickListener { select(ri, ci, true); true }
-                cells[ri * 1000 + ci] = this
-            })
-            tb.addView(tr)
-        }
-        select(ar, ac, false)
+    private fun pasteSel() {
+        val t = clip().primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this)?.toString().orEmpty(); val v = sv ?: return
+        if (t.isEmpty()) { toast("No hay nada que pegar"); return }
+        sm.snap(); val e = sm.pasteTsv(v.ar, v.ac, t); v.er = e.first; v.ec = e.second; changed()
     }
-    private fun fmt(f: (JSONObject) -> Unit) {
-        val s = rng()
-        for (r in s[0]..s[2]) for (c in s[1]..s[3]) { val k = "$r,$c"; val o = styles.optJSONObject(k) ?: JSONObject(); f(o); if (o.length() == 0) styles.remove(k) else styles.put(k, o) }
-        mark(); refreshCells()
-    }
-    private fun tog(p: String) { val on = sty(rng()[0], rng()[1])?.optInt(p) != 1; fmt { if (on) it.put(p, 1) else it.remove(p) } }
-    private fun clearR(onlyStyle: Boolean) {
-        val s = rng(); for (r in s[0]..s[2]) for (c in s[1]..s[3]) { if (!onlyStyle) rows[r][c] = ""; styles.remove("$r,$c") }
-        mark(); select(ar, ac, false)
-    }
-    private fun remap(d: (Int, Int) -> Pair<Int, Int>?) { val o = JSONObject(); for (k in styles.keys()) { val (r, c) = k.split(",").map { it.toInt() }; d(r, c)?.let { o.put("${it.first},${it.second}", styles.get(k)) } }; styles = o }
-    private fun insRow() { rows.add(ar, ArrayList(List(rows[0].size) { "" })); remap { r, c -> (if (r >= ar) r + 1 else r) to c }; dr = minOf(rows.size, dr + 1); mark(); redraw() }
-    private fun insCol() { rows.forEach { it.add(ac, "") }; remap { r, c -> r to (if (c >= ac) c + 1 else c) }; dc = minOf(rows[0].size, dc + 1); mark(); redraw() }
-    private fun delRow() { if (rows.size > 1) { rows.removeAt(ar); remap { r, c -> if (r == ar) null else (if (r > ar) r - 1 else r) to c }; dr = minOf(dr, rows.size); mark(); redraw() } }
-    private fun delCol() { if (rows[0].size > 1) { rows.forEach { it.removeAt(ac) }; remap { r, c -> if (c == ac) null else r to (if (c > ac) c - 1 else c) }; dc = minOf(dc, rows[0].size); mark(); redraw() } }
     private fun autosum() {
-        val cache = HashMap<Int, Any>(); val s = rng()
-        if (s[0] == s[2] && s[1] == s[3]) {
-            var r = ar - 1; while (r >= 0 && SheetEngine.value(rows, r, ac, cache) is Double) r--
-            if (r == ar - 1) { toast("No hay números encima para sumar"); return }
-            rows[ar][ac] = "=SUM(${colName(ac)}${r + 2}:${colName(ac)}$ar)"
-        } else { val rr = if (s[2] + 1 < rows.size) s[2] + 1 else s[2]; rows[rr][s[1]] = "=SUM(${colName(s[1])}${s[0] + 1}:${colName(s[3])}${s[2] + 1})"; ar = rr; ac = s[1]; er = rr; ec = ac; if (rr >= dr) dr = rr + 1 }
-        mark(); redraw()
+        val s = sel(); sm.snap(); val p = sm.autosum(s[0], s[1], s[2], s[3])
+        if (p == null) { sm.undo(); toast("No hay números encima para sumar"); return }
+        sv?.select(p.first, p.second); changed()
+    }
+    private fun sortSel(dir: Int) {
+        val s = sel(); val c = sv?.ac ?: 0; val r0 = if (s[2] > s[0]) s[0] else 0; val r1 = if (s[2] > s[0]) s[2] else maxOf(sm.usedRows() - 1, 0)
+        if (r1 <= r0) { toast("Nada que ordenar"); return }
+        sm.snap(); sm.sortRows(r0, r1, c, dir); changed()
+    }
+    private fun gotoDlg() {
+        val v = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(px(20), px(8), px(20), 0) }
+        val e = input(v, "Celda (por ejemplo B12)")
+        AlertDialog.Builder(this).setTitle("Ir a celda").setView(v).setPositiveButton("Ir") { _, _ ->
+            val m = Regex("^([A-Za-z]{1,3})(\\d+)$").find(e.text.toString().trim().replace("$", "")); if (m == null) { toast("Escribe algo como B12"); return@setPositiveButton }
+            val c = m.groupValues[1].uppercase().fold(0) { a, ch -> a * 26 + (ch - 'A' + 1) } - 1; val r = m.groupValues[2].toInt() - 1
+            if (r !in 0 until SheetModel.MAXR || c !in 0 until SheetModel.MAXC) { toast("Fuera de la hoja (máximo ${SheetModel.MAXR} filas y ${SheetModel.MAXC} columnas)"); return@setPositiveButton }
+            sm.rows = maxOf(sm.rows, r + 1); sm.cols = maxOf(sm.cols, c + 1); sv?.select(r, c)
+        }.setNegativeButton("Cancelar", null).show()
     }
     private fun fnDlg() {
         val l = listOf("SUM", "AVERAGE", "MIN", "MAX", "COUNT", "COUNTA", "PRODUCT", "ROUND", "ABS", "SQRT", "INT", "MOD", "POWER", "IF", "AND", "OR", "NOT", "CONCAT", "LEN", "UPPER", "LOWER", "PI")
         AlertDialog.Builder(this).setTitle("Insertar función").setItems(l.toTypedArray()) { _, i -> fx?.setText("=" + l[i] + "("); fx?.setSelection(fx?.text?.length ?: 0); fx?.requestFocus() }.show()
-    }
-    private fun sort(dir: Int) {
-        val cache = HashMap<Int, Any>(); val k = ac
-        val ix = rows.indices.filter { rows[it][k].isNotEmpty() }
-        val data = ix.map { i -> rows[i] to (0 until rows[i].size).map { j -> styles.optJSONObject("$i,$j") } }
-        val order = ix.indices.sortedWith { a, b ->
-            val x = SheetEngine.value(rows, ix[a], k, cache); val y = SheetEngine.value(rows, ix[b], k, cache)
-            dir * (if (x is Double && y is Double) x.compareTo(y) else SheetEngine.show(x).compareTo(SheetEngine.show(y)))
-        }
-        ix.forEachIndexed { n, dst -> val d = data[order[n]]; rows[dst] = d.first; d.second.forEachIndexed { j, s -> if (s != null) styles.put("$dst,$j", s) else styles.remove("$dst,$j") } }
-        mark(); redraw()
     }
 
     // ===================== PRESENTACIÓN (estilo PowerPoint) =====================
@@ -454,7 +437,7 @@ class DocEditorActivity : SecureActivity() {
 
     // ---------- guardado ----------
     private fun content(): JSONObject = when (kind) {
-        "sheet" -> JSONObject().put("rows", JSONArray(rows.map { JSONArray(it) })).put("styles", styles)
+        "sheet" -> sheetJson()
         "slides" -> JSONObject().put("theme", theme).put("slides", JSONArray(slides.map { JSONObject().put("layout", it.layout).put("title", it.title).put("body", it.body).put("body2", it.body2) }))
         else -> JSONObject().put("html", text?.text?.let { if (it.isEmpty()) "<p><br></p>" else Html.toHtml(it, Html.TO_HTML_PARAGRAPH_LINES_CONSECUTIVE) } ?: "<p><br></p>")
     }

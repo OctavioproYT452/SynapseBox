@@ -335,3 +335,48 @@ impl Api {
         Ok(arr(&j, "items").iter().map(|o| LoginEntry { ts: o["ts"].as_i64().unwrap_or(0), ip: s(o, "ip"), ua: s(o, "ua"), ok: o["ok"].as_bool().unwrap_or(true) }).collect())
     }
 }
+
+// ---------- Documentos (servidor 2.30+ con LibreOffice; diseños y estilos desde 2.31) ----------
+#[derive(Clone, Debug, Default)] pub struct DocInfo { pub id: String, pub name: String, pub kind: String, pub fmt: String, pub updated: i64 }
+#[derive(Clone, Debug, Default)] pub struct Theme { pub id: String, pub name: String, pub bg: String, pub title: String, pub text: String, pub accent: String, pub font: String, pub deco: String }
+#[derive(Clone, Debug, Default)] pub struct Geo { pub x: f32, pub y: f32, pub w: f32, pub h: f32, pub pt: f32, pub center: bool, pub bold: bool, pub bul: bool }
+#[derive(Clone, Debug, Default)] pub struct SlideLayout { pub key: String, pub name: String, pub sec: bool, pub t: Geo, pub b: Option<Geo>, pub c: Option<Geo> }
+#[derive(Clone, Debug, Default)] pub struct OfficeStatus { pub available: bool, pub formats: HashMap<String, Vec<String>>, pub themes: Vec<Theme>, pub layouts: Vec<SlideLayout> }
+
+fn geo(o: &Value) -> Option<Geo> {
+    if !o.is_object() { return None }
+    let f = |k: &str| o[k].as_f64().unwrap_or(0.0) as f32;
+    Some(Geo { x: f("x"), y: f("y"), w: f("w"), h: f("h"), pt: f("pt"), center: o["al"].as_str() == Some("c"), bold: o["b"].as_i64() == Some(1), bul: o["bul"].as_i64() == Some(1) })
+}
+
+impl Api {
+    pub fn office_status(&self) -> R<OfficeStatus> {
+        let j = self.get("api/office/status", &[])?;
+        let mut formats = HashMap::new();
+        for k in ["text", "sheet", "slides"] { formats.insert(k.to_string(), arr(&j["formats"], k).iter().filter_map(|x| x.as_str().map(String::from)).collect()); }
+        let themes = arr(&j, "themes").iter().map(|o| Theme { id: s(o, "id"), name: s(o, "name"), bg: s(o, "bg"), title: s(o, "title"), text: s(o, "text"), accent: s(o, "accent"), font: s(o, "font"), deco: s(o, "deco") }).collect();
+        let mut layouts = vec![];
+        if let Some(m) = j["layouts"].as_object() { for (k, o) in m { layouts.push(SlideLayout { key: k.clone(), name: s(o, "name"), sec: o["sec"].as_i64() == Some(1) || o["sec"].as_bool() == Some(true), t: geo(&o["t"]).unwrap_or_default(), b: geo(&o["b"]), c: geo(&o["c"]) }); } }
+        let order = ["title", "content", "two", "section"]; layouts.sort_by_key(|l| order.iter().position(|o| *o == l.key).unwrap_or(9));
+        Ok(OfficeStatus { available: j["available"].as_bool().unwrap_or(false), formats, themes, layouts })
+    }
+    pub fn docs(&self) -> R<Vec<DocInfo>> {
+        let j = self.get("api/office/docs", &[])?;
+        Ok(arr(&j, "docs").iter().map(|o| DocInfo { id: s(o, "id"), name: s(o, "name"), kind: s(o, "kind"), fmt: s(o, "fmt"), updated: o["updated"].as_i64().unwrap_or(0) }).collect())
+    }
+    pub fn doc_create(&self, kind: &str, name: &str) -> R<String> { Ok(s(&self.post("api/office/docs", &json!({"kind": kind, "name": name}), true)?["doc"], "id")) }
+    pub fn doc_get(&self, id: &str) -> R<Value> { Ok(self.get(&format!("api/office/docs/{}", id), &[])?["doc"].clone()) }
+    /// Autoguardado: devuelve el nombre definitivo (el servidor lo hace único).
+    pub fn doc_save(&self, id: &str, content: &Value, name: &str, fmt: &str) -> R<String> {
+        let b = json!({"content": content, "name": name, "fmt": fmt});
+        let r = json_of(self.send(self.rb(Method::PUT, &format!("api/office/docs/{}", id), true).header("Content-Type", "application/json").body(b.to_string()), true)?)?;
+        Ok(r["name"].as_str().unwrap_or(name).to_string())
+    }
+    pub fn doc_delete(&self, id: &str) -> R<()> { self.send(self.rb(Method::DELETE, &format!("api/office/docs/{}", id), true), true).map(|_| ()) }
+    pub fn doc_save_as(&self, id: &str, fmt: &str) -> R<String> { Ok(s(&self.post(&format!("api/office/docs/{}/save-as", id), &json!({"format": fmt}), true)?, "path")) }
+    pub fn doc_import(&self, path: &str) -> R<String> { Ok(s(&self.post("api/office/import", &json!({"path": path}), true)?["doc"], "id")) }
+    pub fn doc_export(&self, id: &str, fmt: &str, dest: &Path) -> R<()> {
+        let mut r = self.send(self.rb(Method::GET, &format!("api/office/docs/{}/export", id), true).query(&[("format", fmt)]), true)?;
+        let mut f = File::create(dest)?; std::io::copy(&mut r, &mut f)?; Ok(())
+    }
+}

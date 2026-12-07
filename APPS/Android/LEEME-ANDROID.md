@@ -22,6 +22,18 @@ Necesita un servidor SynapseBox **2.24.1 o superior** (trae la API de sincroniza
 - **Acceso a todos los archivos:** Android 11+ → permiso «Acceso a todos los archivos»; Android 7–10 → permiso de almacenamiento. Sin él no se puede sincronizar una carpeta elegida libremente.
 - **Seguridad:** el token se guarda cifrado con el Android Keystore (AES-GCM); admite 2FA; avisa si usas `http://`.
 
+## Novedades 1.13.1
+
+- Corrección de un error de compilación en «Buscar y reemplazar» del editor de texto (receptor `Editable?` nulo).
+
+## Novedades 1.13.0
+
+- **Hoja de cálculo rehecha para ir fluida con hojas enormes**, como hace Excel: la cuadrícula se dibuja en un solo lienzo y **solo se pintan las celdas visibles** (unas 100), así que una hoja con 400 000 celdas va igual que una vacía. Antes cada celda era un widget (miles de vistas); ahora no hay ninguno.
+- Los datos se guardan **dispersos** (solo las celdas con contenido) y las fórmulas se calculan **bajo demanda** con caché: se recalcula lo que se ve, no toda la hoja. Se acabaron las esperas de 500 ms al escribir.
+- Desplazamiento con inercia, **zoom con dos dedos**, cabeceras fijas, la hoja **crece sola** al llegar al final (hasta 2000 filas × 200 columnas), pulsación larga y arrastrar para elegir un rango, tocar la cabecera de una columna/fila/esquina para seleccionarla entera.
+- Nuevo: deshacer/rehacer, copiar/cortar/pegar (compatible con otras apps), «Ir a celda…», vacías siempre al final al ordenar y barra de estado con promedio, recuento y suma del rango.
+- Corrección: los diseños de tipo «sección» de las presentaciones no se detectaban si el servidor enviaba `sec: 1`.
+
 ## Novedades 1.12.0
 
 - **Documentos con aspecto de Office** (igual que el editor web 2.31 del servidor): cinta de opciones con pestañas, barra de estado y un color por tipo (azul texto, verde hoja, naranja presentación).

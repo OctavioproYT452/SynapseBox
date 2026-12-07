@@ -6,12 +6,16 @@ object SheetEngine {
     private fun colIdx(s: String): Int = s.uppercase().fold(0) { a, c -> a * 26 + (c - 'A' + 1) } - 1
 
     /** Valor de la celda (r,c): Double, String, Boolean o "#ERR". */
-    fun value(rows: List<List<String>>, r: Int, c: Int, cache: HashMap<Int, Any> = HashMap(), depth: Int = 0): Any {
+    private val REF = Regex("^([A-Za-z]{1,3})(\\d+)$")
+
+    /** `get(r, c)` devuelve el texto de la celda; `cache` guarda los valores ya calculados (se calcula solo lo que se pide, como hace Excel con lo que se ve). */
+    fun value(get: (Int, Int) -> String, r: Int, c: Int, cache: HashMap<Int, Any>, depth: Int = 0): Any {
+        if (r < 0 || c < 0 || r >= 5000 || c >= 1000) return ""
         val key = r * 1000 + c
         cache[key]?.let { return it }
-        val raw = rows.getOrNull(r)?.getOrNull(c) ?: ""
+        val raw = get(r, c)
         val v: Any = if (raw.length > 1 && raw[0] == '=') {
-            if (depth > 50) "#CICLO" else try { Parser(raw.substring(1)) { rr, cc -> value(rows, rr, cc, cache, depth + 1) }.parse() } catch (e: Exception) { "#ERR" }
+            if (depth > 50) "#CICLO" else try { Parser(raw.substring(1)) { rr, cc -> value(get, rr, cc, cache, depth + 1) }.parse() } catch (e: Exception) { "#ERR" }
         } else raw.trim().takeIf { it.isNotEmpty() }?.toDoubleOrNull() ?: raw
         cache[key] = v; return v
     }
@@ -64,11 +68,11 @@ object SheetEngine {
                     if (peek() != ')') throw IllegalStateException("x"); i++; return fn(id.uppercase(), args)
                 }
                 if (id.equals("TRUE", true)) return true; if (id.equals("FALSE", true)) return false
-                val m = Regex("^([A-Za-z]{1,3})(\\d+)$").find(id) ?: throw IllegalStateException("x")
+                val m = REF.find(id) ?: throw IllegalStateException("x")
                 val r1 = m.groupValues[2].toInt() - 1; val c1 = colIdx(m.groupValues[1])
                 if (peek() == ':') {
                     i++; val st2 = i; while (i < s.length && (s[i].isLetterOrDigit() || s[i] == '$')) i++
-                    val m2 = Regex("^([A-Za-z]{1,3})(\\d+)$").find(s.substring(st2, i).replace("$", "")) ?: throw IllegalStateException("x")
+                    val m2 = REF.find(s.substring(st2, i).replace("$", "")) ?: throw IllegalStateException("x")
                     val r2 = m2.groupValues[2].toInt() - 1; val c2 = colIdx(m2.groupValues[1]); val out = ArrayList<Any>()
                     for (r in minOf(r1, r2)..minOf(maxOf(r1, r2), 1999)) for (cc in minOf(c1, c2)..minOf(maxOf(c1, c2), 199)) out.add(cell(r, cc))
                     return out

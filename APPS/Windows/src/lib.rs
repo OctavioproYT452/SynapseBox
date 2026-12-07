@@ -2,6 +2,8 @@
 pub mod api;
 pub mod cli;
 pub mod config;
+pub mod docs;
+pub mod docs_core;
 pub mod gui;
 pub mod ops;
 pub mod runner;

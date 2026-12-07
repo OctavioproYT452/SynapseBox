@@ -16,6 +16,8 @@ use std::time::Duration;
 
 #[path = "ui_tools.rs"]
 mod tools;
+#[path = "ui_docs.rs"]
+mod docsui;
 
 thread_local! { static NAV: RefCell<Option<Rc<dyn Fn(&str)>>> = RefCell::new(None); } // cambiar de página desde otras (mosaicos de Inicio)
 static CANCEL: AtomicBool = AtomicBool::new(false);
@@ -241,6 +243,7 @@ fn build_main(win: &gtk::ApplicationWindow, root: &gtk::Stack, refreshers: &Rc<R
         ("home", "home", "Inicio", build_home(win, refreshers)),
         ("sync", "sync", "Sincronización", build_sync(win, refreshers)),
         ("explore", "search", "Explorar", build_explore(win)),
+        ("docs", "doc", "Documentos", docsui::build_docs(win)),
         ("tools", "folder", "Herramientas", tools::build_tools(win)),
         ("admin", "folder", "Archivos de usuarios", build_admin(win, refreshers)),
         ("updates", "update", "Actualizaciones", build_updates(refreshers)),
@@ -316,6 +319,8 @@ fn build_home(win: &gtk::ApplicationWindow, refreshers: &Rc<RefCell<Vec<Box<dyn 
         b.connect_clicked(move |_| { tools::TOOLS.with(|x| if let Some(f) = x.borrow().as_ref() { f(tab) }); NAV.with(|n| if let Some(f) = n.borrow().as_ref() { f("tools") }); });
         tiles2.append(&b);
     }
+    let docs_b = btn("", ""); docs_b.add_css_class("tile"); { let it = IconText::new("doc", "Documentos"); it.root.set_halign(gtk::Align::Center); docs_b.set_child(Some(&it.root)); }
+    docs_b.connect_clicked(|_| NAV.with(|n| if let Some(f) = n.borrow().as_ref() { f("docs") })); tiles2.append(&docs_b);
     body.prepend(&tiles2);
     body.prepend(&tiles);
 

@@ -55,6 +55,16 @@ La app mira la carpeta **`APPS/Linux/dist`** de la rama `main` de `OctavioproYT4
 
 `./uninstall.sh` (añade `--purge` para borrar también ajustes y estado; tus archivos no se tocan).
 
+## Novedades 1.7.0
+
+Paridad con Android 1.12.0, Windows 1.6.0 y el editor web 2.31. Nueva página **Documentos** (y mosaico en Inicio); necesita servidor 2.30+ con LibreOffice:
+- **Texto:** editor con marcas (`**negrita**`, `*cursiva*`, `__subrayado__`, `# títulos`, listas, citas, alineación) y **vista previa con formato** al lado; buscar y reemplazar todo.
+- **Hoja de cálculo:** cuadrícula con barra de fórmulas, formato de celda (negrita, cursiva, subrayado, alineación, relleno y color), 22 funciones, rangos con Mayús+clic, copiar/cortar/pegar, deshacer/rehacer, ordenar, autosuma e insertar/eliminar filas y columnas. Atajos: flechas, Supr, Intro, Ctrl+C/X/V/Z/Y/B/I/U.
+- **Presentaciones:** 10 temas y 4 diseños (portada, contenido, dos columnas, sección), miniaturas, duplicar/mover/eliminar y **modo presentación** a pantalla completa (flechas/espacio, Esc para salir).
+- **Autoguardado cada 30 s**; exportar y descargar a `Descargas/` (docx, odt, pdf, xlsx, ods, csv, pptx, odp…) o guardar una copia en el servidor; abrir archivos existentes de tu carpeta.
+- Dependencia nueva `cairo-rs` (ya la usa GTK4; se descarga al compilar).
+- Limitaciones: el editor de texto no conserva tablas ni imágenes (avisa; edítalo en el navegador); las fórmulas no se reajustan al insertar filas o columnas.
+
 ## Novedades 1.6.0
 
 Paridad con la app de Android 1.10.0. Nueva página **Herramientas** (y cuatro mosaicos en Inicio) con:

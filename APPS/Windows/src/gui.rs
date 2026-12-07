@@ -34,7 +34,7 @@ enum Msg {
 }
 
 #[derive(PartialEq, Clone, Copy)]
-enum Page { Home, Sync, Admin, Explore, Tools, Updates, Account }
+enum Page { Home, Sync, Admin, Explore, Tools, Docs, Updates, Account }
 
 struct Gui {
     cfg: Config, cfg_t: Instant, status: Status, status_t: Instant, page: Page,
@@ -54,6 +54,7 @@ struct Gui {
     is_admin: bool, adm_asked: bool, adm_loaded: bool, adm_busy: bool, adm_users: Vec<AdminUser>, adm_user: Option<String>, adm_path: String,
     adm_items: Vec<api::Entry>, adm_filter: String, adm_msg: Option<(bool, String)>, adm_confirm: Option<(String, String, bool)>,
     tools: crate::tools::Tools,
+    docs: crate::docs::Docs,
     sessions: Vec<Session>, acc_msg: Option<(bool, String)>, pw_cur: String, pw_new: String, pw_new2: String,
 }
 
@@ -196,7 +197,7 @@ impl Gui {
             checking: false, check: None, upd_log: vec![], installing: false, installed_ok: false,
             is_admin: false, adm_asked: false, adm_loaded: false, adm_busy: false, adm_users: vec![], adm_user: None, adm_path: String::new(),
             adm_items: vec![], adm_filter: String::new(), adm_msg: None, adm_confirm: None,
-            tools: crate::tools::Tools::new(), sessions: vec![], acc_msg: None, pw_cur: String::new(), pw_new: String::new(), pw_new2: String::new(),
+            tools: crate::tools::Tools::new(), docs: crate::docs::Docs::new(), sessions: vec![], acc_msg: None, pw_cur: String::new(), pw_new: String::new(), pw_new2: String::new(),
         }
     }
     fn reload(&mut self) { self.cfg = Config::load(); self.cfg_t = Instant::now(); }
@@ -472,6 +473,10 @@ impl Gui {
                 if tile(ui, ic, t, tw) { self.tools.open(tab); self.page = Page::Tools; }
             }
         });
+        ui.horizontal(|ui| {
+            if tile(ui, "folder", "Documentos", tw) { self.docs.reset(); self.page = Page::Docs; }
+            if tile(ui, "home", "Editor en el navegador", tw) { open(&format!("{}/office.html", self.cfg.server)); }
+        });
         ui.add_space(6.0);
         let usage = self.usage;
         let (server, user) = (self.cfg.server.clone(), self.cfg.username.clone());
@@ -702,12 +707,12 @@ impl eframe::App for Gui {
             ui.add_space(14.0);
             let mut nav = vec![(Page::Home, "home", "Inicio"), (Page::Sync, "sync", "Sincronización")];
             if self.is_admin { nav.push((Page::Admin, "folder", "Archivos de usuarios")); }
-            nav.insert(2, (Page::Explore, "search", "Explorar")); nav.insert(3, (Page::Tools, "folder", "Herramientas"));
+            nav.insert(2, (Page::Explore, "search", "Explorar")); nav.insert(3, (Page::Tools, "folder", "Herramientas")); nav.insert(4, (Page::Docs, "account", "Documentos"));
             nav.push((Page::Updates, "update", "Actualizaciones")); nav.push((Page::Account, "account", "Cuenta"));
             for (p, ic, t) in nav {
                 ui.horizontal(|ui| {
                     icon(ui, ic, None);
-                    if ui.selectable_label(self.page == p, t).clicked() { self.page = p; if p == Page::Sync { self.svc_installed = cli::service_installed(); } if p == Page::Admin { self.adm_loaded = false; } }
+                    if ui.selectable_label(self.page == p, t).clicked() { self.page = p; if p == Page::Sync { self.svc_installed = cli::service_installed(); } if p == Page::Admin { self.adm_loaded = false; } if p == Page::Docs { self.docs.reset(); } }
                 });
                 ui.add_space(2.0);
             }
@@ -719,6 +724,7 @@ impl eframe::App for Gui {
                 Page::Admin => self.admin_ui(ui, ctx),
                 Page::Explore => self.explore_ui(ui, ctx),
                 Page::Tools => { let (sv, tk) = (self.cfg.server.clone(), self.cfg.token.clone()); self.tools.ui(ui, ctx, &sv, &tk) }
+                Page::Docs => { let (sv, tk) = (self.cfg.server.clone(), self.cfg.token.clone()); self.docs.ui(ui, ctx, &sv, &tk) }
                 Page::Updates => self.updates_ui(ui, ctx),
                 Page::Account => self.account_ui(ui, ctx),
             });
