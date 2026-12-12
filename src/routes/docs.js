@@ -1,8 +1,9 @@
 // Editor de documentos (solo si el servidor tiene LibreOffice): texto, hojas de cálculo y presentaciones.
-// El contenido se guarda como JSON en <carpeta del usuario>/Documentos/.sbdocs/<id>.json y, además, se genera el archivo real
+// Cada documento son dos archivos en <carpeta del usuario>/Documentos/.sbdocs/: <id>.json (solo los datos: nombre, tipo, formato… unos 200 bytes) y <id>.c (el contenido). Nada se mantiene en memoria entre peticiones: se lee y se envía directamente del archivo. Además, además, se genera el archivo real
 // (docx, xlsx, pptx, pdf, odt…) en <carpeta del usuario>/Documentos/ con LibreOffice cada vez que se autoguarda (cada 30 s desde el panel).
 const router = require("express").Router();
 const fs = require("fs"), fsp = fs.promises, path = require("path"), crypto = require("crypto");
+const { pipeline } = require("stream/promises");
 const { TMP } = require("../config");
 const { get, run, now } = require("../db");
 const { wrap } = require("../lib/utils");
@@ -143,7 +144,7 @@ function slidesFile(c) {
 const source = d => d.kind === "sheet" ? { ext: "fods", data: sheetFile(d.content) } : d.kind === "slides" ? { ext: "fodp", data: slidesFile(d.content) } : { ext: "html", data: htmlFile(d.content?.html ?? d.content, d.name) };
 
 // Convierte un archivo con LibreOffice y devuelve el Buffer del resultado
-function soffice(input, fmt, kind, infilter) {
+function sofficeFile(input, fmt, kind, infilter, sink) { // el resultado se entrega como ruta de archivo (sink), sin cargarlo entero en memoria
   const f = KINDS[kind]?.[fmt]; if (!f) throw Error("Formato no disponible");
   return lo.queue(async () => {
     const cmd = await lo.find(); if (!cmd) throw Error("LibreOffice no está instalado en el servidor");
@@ -156,85 +157,103 @@ function soffice(input, fmt, kind, infilter) {
       const out = (await fsp.readdir(work)).filter(n => n !== path.basename(input)); // png/html pueden crear varios archivos: se toma el principal
       const main = out.find(n => n.toLowerCase().endsWith("." + fmt)) || out[0];
       if (!main) throw Error("La conversión no produjo ningún archivo");
-      return await fsp.readFile(path.join(work, main));
+      return await sink(path.join(work, main));
     } finally { await fsp.rm(work, { recursive: true, force: true }); }
   });
 }
-// Caché de conversiones (2.32.0): el mismo contenido en el mismo formato no se vuelve a convertir con LibreOffice (exportar de nuevo, o el archivo que ya se generó al autoguardar).
-const RC = new Map(), RP = new Map(), RC_MAX = 40 * 1048576; let rcSize = 0;
-async function render(d, fmt) {
-  const k = crypto.createHash("sha1").update(JSON.stringify([d.kind, fmt, d.name, d.content])).digest("hex");
-  const hit = RC.get(k); if (hit) { RC.delete(k); RC.set(k, hit); return hit; }
-  if (RP.has(k)) return RP.get(k); // dos peticiones idénticas a la vez comparten una sola conversión
-  const p = renderRaw(d, fmt).then(buf => {
-    if (buf.length < RC_MAX / 2) { RC.set(k, buf); rcSize += buf.length; while (rcSize > RC_MAX) { const [ok, ov] = RC.entries().next().value; RC.delete(ok); rcSize -= ov.length; } }
-    return buf;
-  }).finally(() => RP.delete(k));
-  RP.set(k, p); return p;
-}
-async function renderRaw(d, fmt) {
+const soffice = (input, fmt, kind, infilter) => sofficeFile(input, fmt, kind, infilter, p => fsp.readFile(p)); // para archivos pequeños que hay que analizar (importar)
+// Convierte un documento y entrega el resultado como archivo temporal (sink lo copia o lo envía; después se borra). Sin caché en RAM.
+async function convertTo(d, fmt, sink) {
   const s = source(d), work = path.join(TMP, "docs-in-" + crypto.randomBytes(6).toString("hex"));
   await fsp.mkdir(work, { recursive: true });
   try {
-    const inp = path.join(work, "doc." + s.ext); await fsp.writeFile(inp, s.data);
-    return await soffice(inp, fmt, d.kind, s.ext === "html" ? "HTML (StarWriter)" : null);
+    const inp = path.join(work, "doc." + s.ext); await fsp.writeFile(inp, s.data); s.data = null;
+    return await sofficeFile(inp, fmt, d.kind, s.ext === "html" ? "HTML (StarWriter)" : null, sink);
   } finally { await fsp.rm(work, { recursive: true, force: true }); }
 }
+const render = (d, fmt) => convertTo(d, fmt, p => fsp.readFile(p)); // solo para pruebas
 
 // Escribe un archivo del usuario respetando su cuota y la contabilidad de espacio usado
-async function put(u, file, buf) {
-  const old = (await fsp.stat(file).catch(() => null))?.size || 0, delta = buf.length - old;
-  const row = get("SELECT used_bytes FROM users WHERE id=?", u.id);
-  if (delta > 0 && (row?.used_bytes || 0) + delta > limitB(u)) throw Error("No tienes espacio suficiente");
+function quota(u, delta) { const row = get("SELECT used_bytes FROM users WHERE id=?", u.id); if (delta > 0 && (row?.used_bytes || 0) + delta > limitB(u)) throw Error("No tienes espacio suficiente"); }
+async function put(u, file, buf) { // buf: texto o Buffer
+  const len = typeof buf === "string" ? Buffer.byteLength(buf) : buf.length, old = (await fsp.stat(file).catch(() => null))?.size || 0, delta = len - old;
+  quota(u, delta);
   await fsp.mkdir(path.dirname(file), { recursive: true });
   const tmp = file + "." + crypto.randomBytes(4).toString("hex") + ".part"; await fsp.writeFile(tmp, buf); await fsp.rename(tmp, file);
+  if (delta) run("UPDATE users SET used_bytes=MAX(0,used_bytes+?) WHERE id=?", delta, u.id);
+}
+async function putCopy(u, file, src) { // copia archivo → archivo (no pasa por la memoria)
+  const len = (await fsp.stat(src)).size, old = (await fsp.stat(file).catch(() => null))?.size || 0, delta = len - old;
+  quota(u, delta);
+  await fsp.mkdir(path.dirname(file), { recursive: true });
+  const tmp = file + "." + crypto.randomBytes(4).toString("hex") + ".part"; await fsp.copyFile(src, tmp); await fsp.rename(tmp, file);
   if (delta) run("UPDATE users SET used_bytes=MAX(0,used_bytes+?) WHERE id=?", delta, u.id);
 }
 async function drop(u, file) { const s = await fsp.stat(file).catch(() => null); if (!s) return; await fsp.rm(file, { force: true }); run("UPDATE users SET used_bytes=MAX(0,used_bytes-?) WHERE id=?", s.size, u.id); }
 
 const idOk = id => /^[a-f0-9]{16}$/.test(String(id));
 const metaFile = (u, id) => { if (!idOk(id)) throw Error("Documento no válido"); return path.join(dirs(u).meta, id + ".json"); };
-async function load(u, id) { try { return JSON.parse(await fsp.readFile(metaFile(u, id), "utf8")); } catch { throw Object.assign(Error("Documento no encontrado"), { status: 404 }); } }
+const cfile = (u, id) => { if (!idOk(id)) throw Error("Documento no válido"); return path.join(dirs(u).meta, id + ".c"); };
+const sha = t => crypto.createHash("sha1").update(t).digest("hex");
+const notFound = () => Object.assign(Error("Documento no encontrado"), { status: 404 });
+// Carga solo los datos del documento (pequeños). Los documentos de versiones anteriores (≤2.32) llevaban el contenido dentro: se separa una única vez.
+async function load(u, id) {
+  let m; try { m = JSON.parse(await fsp.readFile(metaFile(u, id), "utf8")); } catch { throw notFound(); }
+  if (m.content !== undefined) { const t = JSON.stringify(m.content); await put(u, cfile(u, id), t); delete m.content; m.h = sha(t); await put(u, metaFile(u, id), JSON.stringify(m)); }
+  return m;
+}
+async function readContent(u, id, kind) { try { return JSON.parse(await fsp.readFile(cfile(u, id), "utf8")); } catch { return empty(kind); } } // solo para convertir (LibreOffice necesita el contenido)
+const saveMeta = (u, m) => put(u, metaFile(u, m.id), JSON.stringify(m));
+async function saveDoc(u, d) { const t = JSON.stringify(d.content); await put(u, cfile(u, d.id), t); const { content, ...m } = d; m.h = sha(t); await saveMeta(u, m); d.h = m.h; }
 const outFile = (u, d) => path.join(dirs(u).dir, d.name + "." + d.fmt);
-async function save(u, d) { await put(u, metaFile(u, d.id), Buffer.from(JSON.stringify(d))); LC.get(u.id)?.m.set(d.id, brief(d)); }
 
 // Generación del archivo real en Documentos/: agrupa los guardados seguidos (el último gana) y solo hace una conversión a la vez por documento
-const pend = new Map();
-function schedule(u, id) {
-  const k = u.id + ":" + id; clearTimeout(pend.get(k)?.t);
-  const e = { t: setTimeout(async () => {
+// Mientras alguien edita, el panel autoguarda cada pocos segundos: convertir con LibreOffice en cada guardado gastaría CPU y RAM sin necesidad.
+// El archivo real se genera cuando se deja de editar (IDLE sin guardados) y, como mucho, cada MAXWAIT si se edita sin parar. Al crear, duplicar o importar sale enseguida.
+const pend = new Map(), IDLE = 20000, MAXWAIT = 180000;
+function schedule(u, id, fast) {
+  const k = u.id + ":" + id, old = pend.get(k); clearTimeout(old?.t);
+  const e = { first: old?.first || Date.now() };
+  e.t = setTimeout(async () => {
     pend.delete(k);
-    try { const d = await load(u, id); await put(u, outFile(u, d), await render(d, d.fmt)); } catch (er) { console.error("Documentos: no se pudo generar el archivo de", id + ":", er.message); }
-  }, 1500) };
+    try { const d = await load(u, id); d.content = await readContent(u, id, d.kind); await convertTo(d, d.fmt, f => putCopy(u, outFile(u, d), f)); } catch (er) { console.error("Documentos: no se pudo generar el archivo de", id + ":", er.message); }
+  }, fast ? 1500 : Math.max(0, Math.min(IDLE, e.first + MAXWAIT - Date.now())));
   pend.set(k, e);
 }
+// Un guardado a la vez por documento (evita que dos peticiones seguidas se pisen); el candado se borra al terminar
+const locks = new Map();
+async function locked(key, fn) {
+  const prev = locks.get(key) || Promise.resolve(); let rel; const mine = new Promise(r => rel = r), tail = prev.then(() => mine); locks.set(key, tail);
+  await prev; try { return await fn(); } finally { rel(); if (locks.get(key) === tail) locks.delete(key); }
+}
+// Limpieza de restos (conversiones interrumpidas) en la carpeta temporal: al arrancar y cada hora
+async function sweep() { const cut = Date.now() - 3600000; for (const n of await fsp.readdir(TMP).catch(() => [])) if (n.startsWith("docs-")) { const p = path.join(TMP, n), st = await fsp.stat(p).catch(() => null); if (st && st.mtimeMs < cut) await fsp.rm(p, { recursive: true, force: true }).catch(() => { }); } }
 // ---- Historial de versiones (2.32.0): una copia del contenido anterior como mucho cada 10 min, las 20 últimas ----
 const VMAX = 20, VGAP = 600000, tsOk = t => /^\d{10,15}$/.test(String(t));
 const vdir = (u, id) => { if (!idOk(id)) throw Error("Documento no válido"); return path.join(dirs(u).meta, "versions", id); };
 const vlist = async (u, id) => (await fsp.readdir(vdir(u, id)).catch(() => [])).filter(n => /^\d+\.json$/.test(n)).map(n => +n.slice(0, -5)).sort((a, b) => b - a);
-async function snapshot(u, d, force) {
+async function snapshot(u, d, force) { // copia del archivo de contenido (sin leerlo a memoria)
+  const src = cfile(u, d.id); if (!(await fsp.stat(src).catch(() => null))) return;
   const ts = await vlist(u, d.id); if (!force && ts.length && now() - ts[0] < VGAP) return;
   let t = now(); if (ts.length && t <= ts[0]) t = ts[0] + 1;
-  await put(u, path.join(vdir(u, d.id), t + ".json"), Buffer.from(JSON.stringify({ name: d.name, content: d.content, saved: d.updated })));
+  await putCopy(u, path.join(vdir(u, d.id), t + ".json"), src);
   for (const old of (await vlist(u, d.id)).slice(VMAX)) await drop(u, path.join(vdir(u, d.id), old + ".json"));
 }
 const brief = d => ({ id: d.id, name: d.name, kind: d.kind, fmt: d.fmt, updated: d.updated, created: d.created });
 const unique = async (u, name, fmt) => { let n = name, i = 2; const taken = new Set((await list(u)).map(d => d.name)); while (taken.has(n)) n = name + " (" + i++ + ")"; return n; };
-// Lista de documentos en memoria (2.32.0): no se leen todos los JSON (pueden pesar MB) en cada consulta; se refresca sola cada minuto por si algo cambió desde fuera (WebDAV)
-const LC = new Map();
+// Lista de documentos: se leen solo los archivos de datos (unos 200 bytes cada uno), nunca los contenidos, y no se guarda nada en memoria
 async function list(u) {
-  let c = LC.get(u.id);
-  if (!c || Date.now() - c.at > 60000) {
-    const m = new Map();
-    for (const n of await fsp.readdir(dirs(u).meta).catch(() => [])) if (/^[a-f0-9]{16}\.json$/.test(n)) { try { const d = JSON.parse(await fsp.readFile(path.join(dirs(u).meta, n), "utf8")); m.set(d.id, brief(d)); } catch { } }
-    c = { at: Date.now(), m }; LC.set(u.id, c);
-  }
-  return [...c.m.values()].sort((a, b) => b.updated - a.updated);
+  const dir = dirs(u).meta, out = [], names = (await fsp.readdir(dir).catch(() => [])).filter(n => /^[a-f0-9]{16}\.json$/.test(n));
+  for (let i = 0; i < names.length; i += 16) await Promise.all(names.slice(i, i + 16).map(async n => {
+    try { const f = path.join(dir, n); out.push(brief((await fsp.stat(f)).size > 4096 ? await load(u, n.slice(0, -5)) : JSON.parse(await fsp.readFile(f, "utf8")))); } catch { }
+  }));
+  return out.sort((a, b) => b.updated - a.updated);
 }
 const ready = (req, res, next) => lo.ready() ? next() : res.status(501).json({ error: "LibreOffice no está instalado en el servidor" });
 const empty = k => k === "sheet" ? { rows: Array.from({ length: 60 }, () => Array(26).fill("")), styles: {} } : k === "slides" ? { theme: "clasico", slides: [{ layout: "title", title: "Título de la presentación", body: "Subtítulo" }, { layout: "content", title: "Título de la diapositiva", body: "Primer punto\nSegundo punto" }] } : { html: "<p><br></p>" };
-const okContent = (k, c) => { if (!c || typeof c !== "object") throw Error("Contenido no válido"); if (JSON.stringify(c).length > MAXJ) throw Error("El documento es demasiado grande"); if (k === "text" && typeof c.html !== "string") throw Error("Contenido no válido"); if (k === "sheet" && !Array.isArray(c.rows)) throw Error("Contenido no válido"); if (k === "slides" && !Array.isArray(c.slides)) throw Error("Contenido no válido"); };
-const dl = (res, name, fmt, kind, buf) => { res.set({ "Content-Type": KINDS[kind][fmt][1], "Content-Disposition": "attachment; filename*=UTF-8''" + encodeURIComponent(name + "." + fmt), "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "sandbox" }); res.send(buf); };
+const okContent = (k, c) => { if (!c || typeof c !== "object") throw Error("Contenido no válido"); const t = JSON.stringify(c); if (t.length > MAXJ) throw Error("El documento es demasiado grande"); if (k === "text" && typeof c.html !== "string") throw Error("Contenido no válido"); if (k === "sheet" && !Array.isArray(c.rows)) throw Error("Contenido no válido"); if (k === "slides" && !Array.isArray(c.slides)) throw Error("Contenido no válido"); return t; };
+const dlHead = (res, name, fmt, kind, size) => res.set({ "Content-Type": KINDS[kind][fmt][1], "Content-Length": size, "Content-Disposition": "attachment; filename*=UTF-8''" + encodeURIComponent(name + "." + fmt), "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "sandbox" });
+async function sendFile(res, name, fmt, kind, file) { dlHead(res, name, fmt, kind, (await fsp.stat(file)).size); await pipeline(fs.createReadStream(file), res); } // directo del archivo al cliente
 
 router.get("/api/office/status", need, wrap(async (req, res) => {
   await lo.find();
@@ -247,53 +266,68 @@ router.get("/api/office/docs", need, ready, wrap(async (req, res) => { // ?q= bu
 router.post("/api/office/docs", need, ready, wrap(async (req, res) => {
   const kind = KINDS[req.body.kind] ? req.body.kind : "text", fmt = KINDS[kind][req.body.fmt] ? req.body.fmt : DEF[kind];
   const id = crypto.randomBytes(8).toString("hex"), d = { id, kind, fmt, name: await unique(req.user, fname(req.body.name), fmt), content: empty(kind), created: now(), updated: now() };
-  await save(req.user, d); schedule(req.user, id); res.json({ ok: true, doc: d });
+  await saveDoc(req.user, d); schedule(req.user, id, true); res.json({ ok: true, doc: d });
 }));
-router.get("/api/office/docs/:id", need, ready, wrap(async (req, res) => res.json({ doc: await load(req.user, req.params.id) })));
-router.put("/api/office/docs/:id", need, ready, wrap(async (req, res) => { // autoguardado
+router.get("/api/office/docs/:id", need, ready, wrap(async (req, res) => { // el contenido se envía directamente del archivo, sin leerlo a memoria
+  const m = await load(req.user, req.params.id), f = cfile(req.user, m.id), head = '{"doc":' + JSON.stringify(m).slice(0, -1) + ',"content":';
+  res.set("Content-Type", "application/json; charset=utf-8");
+  if (!(await fsp.stat(f).catch(() => null))) return res.send(head + JSON.stringify(empty(m.kind)) + "}}");
+  res.write(head); await pipeline(fs.createReadStream(f), res, { end: false }); res.end("}}");
+}));
+router.put("/api/office/docs/:id", need, ready, wrap(async (req, res) => locked(req.user.id + ":" + req.params.id, async () => { // autoguardado
   const d = await load(req.user, req.params.id);
-  if (req.body.content !== undefined) { okContent(d.kind, req.body.content); if (JSON.stringify(req.body.content) !== JSON.stringify(d.content)) await snapshot(req.user, d); d.content = req.body.content; }
+  if (req.body.content !== undefined) {
+    const t = okContent(d.kind, req.body.content), h = sha(t);
+    if (h !== d.h) { await snapshot(req.user, d); await put(req.user, cfile(req.user, d.id), t); d.h = h; } // si no cambió nada, no se toca el archivo
+  }
   const oldOut = outFile(req.user, d);
   if (req.body.name !== undefined) { const n = fname(req.body.name); if (n !== d.name) { if ((await list(req.user)).some(o => o.id !== d.id && o.name === n)) throw Error("Ya existe un documento con ese nombre"); d.name = n; } }
   if (req.body.fmt !== undefined && KINDS[d.kind][req.body.fmt]) d.fmt = req.body.fmt;
-  d.updated = now(); await save(req.user, d);
+  d.updated = now(); await saveMeta(req.user, d);
   if (outFile(req.user, d) !== oldOut) await drop(req.user, oldOut); // al renombrar o cambiar de formato no queda el archivo antiguo
   schedule(req.user, d.id); res.json({ ok: true, updated: d.updated, name: d.name, fmt: d.fmt });
-}));
+})));
 router.delete("/api/office/docs/:id", need, ready, wrap(async (req, res) => {
   const d = await load(req.user, req.params.id); clearTimeout(pend.get(req.user.id + ":" + d.id)?.t); pend.delete(req.user.id + ":" + d.id);
-  await drop(req.user, outFile(req.user, d)); await drop(req.user, metaFile(req.user, d.id)); LC.get(req.user.id)?.m.delete(d.id);
+  await drop(req.user, outFile(req.user, d)); await drop(req.user, metaFile(req.user, d.id)); await drop(req.user, cfile(req.user, d.id));
   for (const t of await vlist(req.user, d.id)) await drop(req.user, path.join(vdir(req.user, d.id), t + ".json")); await fsp.rmdir(vdir(req.user, d.id)).catch(() => { });
   res.json({ ok: true });
 }));
 // Duplicar, historial de versiones y restaurar (2.32.0)
 router.post("/api/office/docs/:id/duplicate", need, ready, wrap(async (req, res) => {
   const o = await load(req.user, req.params.id), id = crypto.randomBytes(8).toString("hex");
-  const d = { id, kind: o.kind, fmt: o.fmt, name: await unique(req.user, fname(o.name + " (copia)"), o.fmt), content: o.content, created: now(), updated: now() };
-  await save(req.user, d); schedule(req.user, id); res.json({ ok: true, doc: brief(d) });
+  const d = { id, kind: o.kind, fmt: o.fmt, name: await unique(req.user, fname(o.name + " (copia)"), o.fmt), h: o.h, created: now(), updated: now() };
+  const src = cfile(req.user, o.id);
+  if (await fsp.stat(src).catch(() => null)) await putCopy(req.user, cfile(req.user, id), src); else { const e = JSON.stringify(empty(o.kind)); await put(req.user, cfile(req.user, id), e); d.h = sha(e); }
+  await saveMeta(req.user, d); schedule(req.user, id, true); res.json({ ok: true, doc: brief(d) });
 }));
 router.get("/api/office/docs/:id/versions", need, ready, wrap(async (req, res) => {
   await load(req.user, req.params.id); const out = [];
   for (const t of await vlist(req.user, req.params.id)) out.push({ ts: t, size: (await fsp.stat(path.join(vdir(req.user, req.params.id), t + ".json")).catch(() => ({ size: 0 }))).size });
   res.json({ versions: out });
 }));
+const vnorm = v => v && v.saved !== undefined && v.content !== undefined ? v : { content: v }; // versiones antiguas: {name, content, saved}; nuevas: el contenido tal cual
 const vload = async (u, id, t) => { if (!tsOk(t)) throw Error("Versión no válida"); try { return JSON.parse(await fsp.readFile(path.join(vdir(u, id), t + ".json"), "utf8")); } catch { throw Object.assign(Error("Versión no encontrada"), { status: 404 }); } };
-router.get("/api/office/docs/:id/versions/:ts", need, ready, wrap(async (req, res) => { await load(req.user, req.params.id); res.json({ version: await vload(req.user, req.params.id, req.params.ts) }); }));
-router.post("/api/office/docs/:id/versions/:ts/restore", need, ready, wrap(async (req, res) => {
-  const d = await load(req.user, req.params.id), v = await vload(req.user, req.params.id, req.params.ts);
-  okContent(d.kind, v.content); await snapshot(req.user, d, true); // lo actual no se pierde: pasa a ser una versión más
-  d.content = v.content; d.updated = now(); await save(req.user, d); schedule(req.user, d.id); res.json({ ok: true, doc: d });
-}));
+router.get("/api/office/docs/:id/versions/:ts", need, ready, wrap(async (req, res) => { await load(req.user, req.params.id); res.json({ version: vnorm(await vload(req.user, req.params.id, req.params.ts)) }); }));
+router.post("/api/office/docs/:id/versions/:ts/restore", need, ready, wrap(async (req, res) => locked(req.user.id + ":" + req.params.id, async () => {
+  const d = await load(req.user, req.params.id), c = vnorm(await vload(req.user, req.params.id, req.params.ts)).content;
+  const t = okContent(d.kind, c); await snapshot(req.user, d, true); // lo actual no se pierde: pasa a ser una versión más
+  await put(req.user, cfile(req.user, d.id), t); d.h = sha(t); d.updated = now(); await saveMeta(req.user, d); schedule(req.user, d.id); res.json({ ok: true, doc: { ...d, content: c } });
+})));
 // Descarga el documento en cualquier formato disponible para su tipo
 router.get("/api/office/docs/:id/export", need, ready, wrap(async (req, res) => {
   const d = await load(req.user, req.params.id), fmt = String(req.query.format || "").toLowerCase();
-  if (!KINDS[d.kind][fmt]) throw Error("Formato no disponible"); dl(res, d.name, fmt, d.kind, await render(d, fmt));
+  if (!KINDS[d.kind][fmt]) throw Error("Formato no disponible");
+  if (fmt === d.fmt && !pend.has(req.user.id + ":" + d.id)) { // el archivo real ya está generado en Documentos/: se envía tal cual, sin convertir ni cargarlo
+    const f = outFile(req.user, d), st = await fsp.stat(f).catch(() => null); if (st && st.mtimeMs >= d.updated) return sendFile(res, d.name, fmt, d.kind, f);
+  }
+  d.content = await readContent(req.user, d.id, d.kind); await convertTo(d, fmt, f => sendFile(res, d.name, fmt, d.kind, f));
 }));
 // Guarda una copia en Documentos/ en otro formato (queda en tu carpeta como cualquier archivo)
 router.post("/api/office/docs/:id/save-as", need, ready, wrap(async (req, res) => {
   const d = await load(req.user, req.params.id), fmt = String(req.body.format || "").toLowerCase();
   if (!KINDS[d.kind][fmt]) throw Error("Formato no disponible");
-  await put(req.user, path.join(dirs(req.user).dir, d.name + "." + fmt), await render(d, fmt)); res.json({ ok: true, path: DIR + "/" + d.name + "." + fmt });
+  d.content = await readContent(req.user, d.id, d.kind); await convertTo(d, fmt, f => putCopy(req.user, path.join(dirs(req.user).dir, d.name + "." + fmt), f)); res.json({ ok: true, path: DIR + "/" + d.name + "." + fmt });
 }));
 // Abre un archivo de tu carpeta (docx, odt, rtf, txt, html, xlsx, ods, csv…) como documento editable
 router.post("/api/office/import", need, ready, wrap(async (req, res) => {
@@ -312,7 +346,7 @@ router.post("/api/office/import", need, ready, wrap(async (req, res) => {
     }
     const fmt = KINDS[kind][ext] ? ext : DEF[kind], id = crypto.randomBytes(8).toString("hex");
     const d = { id, kind, fmt, name: await unique(req.user, fname(path.basename(f, path.extname(f))), fmt), content, created: now(), updated: now() };
-    await save(req.user, d); schedule(req.user, id); res.json({ ok: true, doc: brief(d) });
+    await saveDoc(req.user, d); schedule(req.user, id, true); res.json({ ok: true, doc: brief(d) });
   } finally { await fsp.rm(work, { recursive: true, force: true }); }
 }));
 // Convierte cualquier documento de tu carpeta a otro formato y lo descarga, sin abrirlo en el editor
@@ -321,7 +355,7 @@ router.get("/api/office/convert", need, ready, wrap(async (req, res) => {
   if (!kind || !KINDS[kind][fmt]) throw Error("Formato no disponible");
   const st = await fsp.stat(f); if (!st.isFile() || st.size > 40 * 1048576) throw Error("Archivo no válido o demasiado grande");
   const work = path.join(TMP, "docs-cv-" + crypto.randomBytes(6).toString("hex")); await fsp.mkdir(work, { recursive: true });
-  try { const inp = path.join(work, "doc." + ext); await fsp.copyFile(f, inp); dl(res, path.basename(f, path.extname(f)), fmt, kind, await soffice(inp, fmt, kind)); }
+  try { const inp = path.join(work, "doc." + ext); await fsp.copyFile(f, inp); await sofficeFile(inp, fmt, kind, null, o => sendFile(res, path.basename(f, path.extname(f)), fmt, kind, o)); }
   finally { await fsp.rm(work, { recursive: true, force: true }); }
 }));
 
@@ -336,6 +370,6 @@ function parseCsv(t) { // CSV con comillas → filas
   return rows;
 }
 
-if (!process.env.SB_TEST) lo.find().catch(() => { }); // detecta LibreOffice al arrancar para saber si se muestra la opción
+if (!process.env.SB_TEST) { sweep(); setInterval(sweep, 3600000).unref(); lo.find().catch(() => { }); } // detecta LibreOffice al arrancar para saber si se muestra la opción
 module.exports = router;
-module.exports._t = { vlist, snapshot,  THEMES, LAYOUTS, render, sheetFile, slidesFile, htmlFile, formula, parseCsv, soffice }; // para pruebas
+module.exports._t = { vlist, snapshot, load, readContent, THEMES, LAYOUTS, render, sheetFile, slidesFile, htmlFile, formula, parseCsv, soffice }; // para pruebas

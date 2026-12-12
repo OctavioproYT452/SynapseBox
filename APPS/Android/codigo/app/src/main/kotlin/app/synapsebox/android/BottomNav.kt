@@ -33,6 +33,7 @@ class BottomNav(ctx: Context, items: List<Pair<Int, String>>, private val onSele
     private val barPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val bubblePaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; textSize = 11 * d; typeface = Typeface.DEFAULT_BOLD }
+    private val hi = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 1.2f * d }
     private val path = Path()
     private val notch = Path()
 
@@ -62,7 +63,9 @@ class BottomNav(ctx: Context, items: List<Pair<Int, String>>, private val onSele
         path.reset(); path.addRoundRect(RectF(0f, over, w, height.toFloat()), floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f), Path.Direction.CW)
         notch.reset(); notch.addCircle(cx, bubbleY, br + 7 * d, Path.Direction.CW)
         path.op(notch, Path.Op.DIFFERENCE)
+        if (Glass.on) { barPaint.color = Glass.a(barPaint.color, 0xB8); hi.color = Glass.a(0xFFFFFFFF.toInt(), 0x55) }
         c.drawPath(path, barPaint)
+        if (Glass.on) c.drawPath(path, hi)
         val (c1, c2) = Look.colors(context)
         bubblePaint.shader = LinearGradient(cx - br, bubbleY - br, cx + br, bubbleY + br, c1, c2, Shader.TileMode.CLAMP)
         c.drawCircle(cx, bubbleY, br, bubblePaint)

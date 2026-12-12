@@ -34,7 +34,8 @@ fun Context.hero(title: String, subtitle: String? = null, noLogo: Boolean = fals
     val r = Look.radius(this, 28); val (c1, c2) = Look.colors(this); val compact = Prefs.heroStyle == 2 || noLogo
     return LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        background = (if (Prefs.heroStyle == 1) GradientDrawable().apply { setColor(c2) } else GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(c1, c2)))
+        val ga = if (Glass.on) 0xDD else 0xFF // con cristal la cabecera deja ver un poco el fondo
+        background = (if (Prefs.heroStyle == 1) GradientDrawable().apply { setColor(Glass.a(c2, ga)) } else GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(Glass.a(c1, ga), Glass.a(c2, ga))))
             .apply { cornerRadii = floatArrayOf(0f, 0f, 0f, 0f, r, r, r, r) }
         setPadding(px(24), px(if (compact) 16 else 28), px(24), px(if (compact) 16 else 28))
         if (!compact) addView(ImageView(context).apply {
@@ -52,7 +53,7 @@ private fun Context.subHero(act: AppCompatActivity, title: String, subtitle: Str
     val (c1, c2) = Look.colors(this)
     return LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        setBackgroundColor(if (Look.black(context)) 0xFF000000.toInt() else themeColor(com.google.android.material.R.attr.colorSurface, 0xFF121212.toInt()))
+        setBackgroundColor(if (Glass.on) 0 else if (Look.black(context)) 0xFF000000.toInt() else themeColor(com.google.android.material.R.attr.colorSurface, 0xFF121212.toInt()))
         setPadding(px(8), px(10), px(20), 0)
         val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         row.addView(ImageView(context).apply {
@@ -76,6 +77,7 @@ fun AppCompatActivity.page(hero: View?, body: LinearLayout): ScrollView {
     hero?.let { root.addView(it) }
     body.setPadding(px(16), px(16), px(16), px(24)); root.addView(body)
     val sv = ScrollView(this).apply { isFillViewport = true; addView(root); setBackgroundColor(if (Look.black(this@page)) 0xFF000000.toInt() else themeColor(com.google.android.material.R.attr.colorSurface, 0xFFFFFFFF.toInt())) }
+    if (Glass.on) sv.background = AuroraDrawable(this)
     val baseTop = hero?.paddingTop ?: 0
     ViewCompat.setOnApplyWindowInsetsListener(sv) { _, ins ->
         val b = ins.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.ime())
@@ -94,9 +96,11 @@ fun Context.card(parent: LinearLayout, title: String? = null): LinearLayout {
         setStrokeColor(if (black) 0x33FFFFFF else themeColor(com.google.android.material.R.attr.colorOutlineVariant, 0x33888888))
         setCardBackgroundColor(if (black) 0xFF101010.toInt() else themeColor(com.google.android.material.R.attr.colorSurfaceContainerLow, 0x0D888888))
         layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = px(12) }
+        if (Glass.on) { strokeWidth = 0; setCardBackgroundColor(0) }
     }
     val inner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(px(18), px(16), px(18), px(16)) }
     c.addView(inner); parent.addView(c)
+    if (Glass.on) { inner.background = GlassDrawable(this, Look.radius(this, 24)); c.glassEnter(parent.childCount - 1) }
     if (title != null) label(inner, title, 15f, bold = true).setTextColor(Look.text(this))
     return inner
 }
@@ -120,6 +124,14 @@ fun Context.btn(parent: LinearLayout, t: String, style: Int = 0, onClick: () -> 
             1 -> { setTextColor(Look.text(context)); strokeWidth = 0; backgroundTintList = ColorStateList.valueOf(androidx.core.graphics.ColorUtils.setAlphaComponent(Look.primary(context), 0x40)) }
             2 -> setTextColor(Look.text(context))
             else -> { backgroundTintList = Look.tint(context); setTextColor(0xFFFFFFFF.toInt()) }
+        }
+        if (Glass.on) { // cristal: relleno translúcido con borde de reflejo y rebote al pulsar
+            val white = 0xFFFFFFFF.toInt()
+            when (style) {
+                0 -> { backgroundTintList = ColorStateList.valueOf(Glass.a(Look.primary(context), 0xD0)); strokeWidth = px(1); strokeColor = ColorStateList.valueOf(Glass.a(white, 0x66)) }
+                1 -> { backgroundTintList = ColorStateList.valueOf(Glass.a(white, 0x22)); strokeWidth = px(1); strokeColor = ColorStateList.valueOf(Glass.a(white, 0x55)) }
+            }
+            glassPress()
         }
     }.also { parent.addView(it) }
 }
@@ -187,6 +199,7 @@ fun Context.tileRow(parent: LinearLayout, vararg specs: Triple<Int, String, () -
         })
         col.addView(TextView(this).apply { text = title; textSize = 14f; setTypeface(typeface, Typeface.BOLD); layoutParams = lp(px(10)) })
         card.addView(col); row.addView(card)
+        if (Glass.on) { card.strokeWidth = 0; card.setCardBackgroundColor(0); col.background = GlassDrawable(this, Look.radius(this, 20)); card.glassEnter(parent.childCount + i); card.glassPress() }
     }
     if (specs.size == 1) row.addView(View(this).apply { layoutParams = LinearLayout.LayoutParams(0, 1, 1f).apply { marginStart = px(10) } })
     parent.addView(row)

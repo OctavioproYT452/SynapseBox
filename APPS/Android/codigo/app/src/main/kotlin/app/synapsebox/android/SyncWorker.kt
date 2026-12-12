@@ -91,7 +91,7 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
                 if (runAttemptCount < 3) Result.retry() else Result.success()
             } catch (e: Exception) {
                 Prefs.status = "Error: ${e.message ?: e.javaClass.simpleName}"; Result.success()
-            } finally { ticker.cancel(); Live.reset() }
+            } finally { ticker.cancel(); Live.reset(); Widgets.refresh(applicationContext) }
         }
     }
 }

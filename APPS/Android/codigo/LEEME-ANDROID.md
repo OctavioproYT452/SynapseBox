@@ -22,6 +22,13 @@ Necesita un servidor SynapseBox **2.24.1 o superior** (trae la API de sincroniza
 - **Acceso a todos los archivos:** Android 11+ → permiso «Acceso a todos los archivos»; Android 7–10 → permiso de almacenamiento. Sin él no se puede sincronizar una carpeta elegida libremente.
 - **Seguridad:** el token se guarda cifrado con el Android Keystore (AES-GCM); admite 2FA; avisa si usas `http://`.
 
+## Novedades 1.15.0
+- **Cristal líquido (opcional, desactivado por defecto):** Apariencia → «Cristal líquido». Fondo animado con tu color de acento, tarjetas, botones y barra inferior de cristal translúcido con reflejo, entrada suave de tarjetas y rebote al pulsar. Las animaciones se pueden apagar aparte para ahorrar batería.
+- **Widgets** (mantén pulsada la pantalla de inicio → Widgets → SynapseBox):
+  - *Sincronización:* estado y hora de la última sincronización, con botón «Sincronizar ahora».
+  - *Accesos:* sincronizar, explorar, documentos y notas.
+  - Usan el tema de la app (claro/oscuro/sistema, AMOLED, color de acento y esquinas) y se actualizan solos al cambiarlo o al terminar una sincronización. En Apariencia, «Cristal en los widgets» les pone fondo translúcido en lugar de liso.
+
 ## Novedades 1.14.1
 - Corregido el error de compilación de 1.14.0 (función duplicada del buscador).
 

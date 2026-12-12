@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent">
+    <ImageView android:id="@+id/q_bg" android:layout_width="match_parent" android:layout_height="match_parent"
+        android:scaleType="fitXY" android:contentDescription="@null" />
+    <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent"
+        android:orientation="horizontal" android:padding="8dp">
+        <LinearLayout android:id="@+id/q1" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1"
+            android:orientation="vertical" android:gravity="center">
+            <ImageView android:id="@+id/q1i" android:layout_width="26dp" android:layout_height="26dp" android:src="@drawable/ic_sync" android:contentDescription="@null" />
+            <TextView android:id="@+id/q1t" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="4dp"
+                android:text="Sincronizar" android:textSize="11sp" android:maxLines="1" />
+        </LinearLayout>
+        <LinearLayout android:id="@+id/q2" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1"
+            android:orientation="vertical" android:gravity="center">
+            <ImageView android:id="@+id/q2i" android:layout_width="26dp" android:layout_height="26dp" android:src="@drawable/ic_folder" android:contentDescription="@null" />
+            <TextView android:id="@+id/q2t" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="4dp"
+                android:text="Explorar" android:textSize="11sp" android:maxLines="1" />
+        </LinearLayout>
+        <LinearLayout android:id="@+id/q3" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1"
+            android:orientation="vertical" android:gravity="center">
+            <ImageView android:id="@+id/q3i" android:layout_width="26dp" android:layout_height="26dp" android:src="@drawable/ic_file" android:contentDescription="@null" />
+            <TextView android:id="@+id/q3t" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="4dp"
+                android:text="Documentos" android:textSize="11sp" android:maxLines="1" />
+        </LinearLayout>
+        <LinearLayout android:id="@+id/q4" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1"
+            android:orientation="vertical" android:gravity="center">
+            <ImageView android:id="@+id/q4i" android:layout_width="26dp" android:layout_height="26dp" android:src="@drawable/ic_grid" android:contentDescription="@null" />
+            <TextView android:id="@+id/q4t" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="4dp"
+                android:text="Notas" android:textSize="11sp" android:maxLines="1" />
+        </LinearLayout>
+    </LinearLayout>
+</FrameLayout>

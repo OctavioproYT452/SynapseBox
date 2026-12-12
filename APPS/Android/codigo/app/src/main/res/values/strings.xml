@@ -1,3 +1,7 @@
 <resources>
     <string name="app_name">SynapseBox</string>
+    <string name="widget_sync_name">SynapseBox · Sincronización</string>
+    <string name="widget_sync_desc">Estado de la última sincronización y botón para sincronizar ahora. Usa el tema de la app.</string>
+    <string name="widget_quick_name">SynapseBox · Accesos</string>
+    <string name="widget_quick_desc">Accesos rápidos: sincronizar, explorar, documentos y notas. Usa el tema de la app.</string>
 </resources>

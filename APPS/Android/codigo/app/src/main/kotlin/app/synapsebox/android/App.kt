@@ -8,7 +8,7 @@ import android.content.Intent
 class App : Application() {
     override fun onCreate() {
         super.onCreate()
-        Prefs.init(this); SyncLog.init(this); Look.applyMode(); Notif.channels(this); SyncScheduler.apply(this); UpdateScheduler.apply(this)
+        Prefs.init(this); SyncLog.init(this); Look.applyMode(); Notif.channels(this); SyncScheduler.apply(this); UpdateScheduler.apply(this); Widgets.refresh(this)
     }
 }
 

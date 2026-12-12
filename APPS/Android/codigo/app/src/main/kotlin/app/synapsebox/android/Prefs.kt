@@ -86,6 +86,10 @@ object Prefs {
     var amoled: Boolean get() = sp.getBoolean("amoled", false); set(v) = sp.edit().putBoolean("amoled", v).apply()
     var heroStyle: Int get() = sp.getInt("heroStyle", 0); set(v) = sp.edit().putInt("heroStyle", v).apply()     // 0 degradado · 1 color liso · 2 compacta
     var corners: Int get() = sp.getInt("corners", 1); set(v) = sp.edit().putInt("corners", v).apply()           // 0 poco · 1 normal · 2 mucho
+    // Cristal líquido (opcional, desactivado por defecto) y widgets
+    var glass: Boolean get() = sp.getBoolean("glass", false); set(v) = sp.edit().putBoolean("glass", v).apply()
+    var glassAnim: Boolean get() = sp.getBoolean("glassAnim", true); set(v) = sp.edit().putBoolean("glassAnim", v).apply()
+    var widgetGlass: Boolean get() = sp.getBoolean("widgetGlass", false); set(v) = sp.edit().putBoolean("widgetGlass", v).apply()
     // Seguridad
     var appLock: Boolean get() = sp.getBoolean("appLock", false); set(v) = sp.edit().putBoolean("appLock", v).apply()
     var lockTimeoutSec: Int get() = sp.getInt("lockTimeoutSec", 60); set(v) = sp.edit().putInt("lockTimeoutSec", v).apply()

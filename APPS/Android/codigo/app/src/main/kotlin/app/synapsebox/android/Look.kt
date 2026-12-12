@@ -30,6 +30,8 @@ object Look {
     /** Color de texto/enlaces: más claro en modo oscuro. */
     fun text(c: Context) = if (isNight(c)) colors(c).first else colors(c).second
     fun isNight(c: Context) = (c.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+    /** Modo oscuro según el ajuste de la app (también para widgets, que no pasan por AppCompat). */
+    fun nightFor(c: Context) = when (Prefs.themeMode) { 1 -> false; 2 -> true; else -> isNight(c) }
     fun black(c: Context) = Prefs.amoled && isNight(c)
 
     fun applyMode() = AppCompatDelegate.setDefaultNightMode(when (Prefs.themeMode) { 1 -> AppCompatDelegate.MODE_NIGHT_NO; 2 -> AppCompatDelegate.MODE_NIGHT_YES; else -> AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM })

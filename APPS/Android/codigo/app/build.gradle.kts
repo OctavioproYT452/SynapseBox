@@ -17,8 +17,8 @@ android {
         applicationId = "app.synapsebox.android"
         minSdk = 24                       // Android 7.0 y posteriores
         targetSdk = 36                    // Android 16
-        versionCode = 26
-        versionName = "1.14.1"
+        versionCode = 27
+        versionName = "1.15.0"
     }
     signingConfigs {
         if (ks != null) create("release") {
