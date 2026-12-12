@@ -85,10 +85,32 @@ class DocsActivity : ToolActivity("Documentos", "Texto, hojas y presentaciones e
         if (!st.available) return { label(box, "Este servidor no tiene LibreOffice instalado, así que los documentos no están disponibles. Pídele al administrador que lo instale.", 14f, alpha = .8f, top = 16) }
         val l = Api.docs()
         return {
+            val q = field(box, "Buscar documento")
+            val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }; box.addView(holder)
+            fun draw(f: String) {
+                holder.removeAllViews(); val k = f.trim().lowercase(); val v = l.filter { k.isEmpty() || it.name.lowercase().contains(k) }
+                if (v.isEmpty()) { label(holder, if (l.isEmpty()) "Aún no tienes documentos." else "Sin resultados.", 14f, alpha = .7f, top = 16); return }
+                for (d in v) {
+                    row(R.drawable.ic_file, d.name, (KIND[d.kind] ?: d.kind) + " · ." + d.fmt + " · " + dt.format(Date(d.updated)), null, { actions(d) }, holder) { edit(d.id) }
+                }
+            }
+            q.addTextChangedListener(object : android.text.TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                override fun afterTextChanged(s: android.text.Editable?) { draw(s?.toString().orEmpty()) }
+            })
+            label(box, "Mantén pulsado un documento para duplicarlo o eliminarlo.", 12f, alpha = .6f, top = 4)
+            draw("")
             label(box, "Se guardan solos cada 30 segundos en tu carpeta Documentos y se pueden exportar a docx, pdf, xlsx, pptx y más.", 12f, alpha = .6f, top = 12)
-            if (l.isEmpty()) empty("Aún no tienes documentos.") else for (d in l)
-                row(R.drawable.ic_file, d.name, (KIND[d.kind] ?: d.kind) + " · ." + d.fmt + " · " + dt.format(Date(d.updated))) { edit(d.id) }
         }
+    }
+    private fun actions(d: Api.DocInfo) {
+        AlertDialog.Builder(this).setTitle(d.name).setItems(arrayOf("Duplicar", "Eliminar")) { _, i ->
+            if (i == 0) lifecycleScope.launch { try { withContext(Dispatchers.IO) { Api.docDuplicate(d.id) }; toast("Duplicado"); refresh() } catch (e: Exception) { fail(e) } }
+            else AlertDialog.Builder(this).setTitle("Eliminar").setMessage("Se borrará «${d.name}».").setPositiveButton("Eliminar") { _, _ ->
+                lifecycleScope.launch { try { withContext(Dispatchers.IO) { Api.docDelete(d.id) }; refresh() } catch (e: Exception) { fail(e) } }
+            }.setNegativeButton("Cancelar", null).show()
+        }.show()
     }
 }
 
@@ -333,7 +355,7 @@ class DocEditorActivity : SecureActivity() {
                 "Copiar" to { copySel(false) }, "Cortar" to { copySel(true) }, "Pegar" to { pasteSel() },
                 "+ Fila" to { insRow() }, "+ Columna" to { insCol() }, "− Fila" to { delRow() }, "− Columna" to { delCol() }, "Borrar" to { clearSel(false) }, "Quitar formato" to { clearSel(true) }),
             "Fórmulas" to listOf("Σ Autosuma" to { autosum() }, "ƒx Función" to { fnDlg() }),
-            "Datos" to listOf("Ordenar A→Z" to { sortSel(1) }, "Ordenar Z→A" to { sortSel(-1) }),
+            "Datos" to listOf("Ordenar A→Z" to { sortSel(1) }, "Ordenar Z→A" to { sortSel(-1) }, "↓ Rellenar abajo" to { fillSel(true) }, "→ Rellenar derecha" to { fillSel(false) }, "Serie ↓" to { seriesSel() }, "Buscar…" to { sheetFindDlg() }),
             "Vista" to listOf("Ir a celda…" to { gotoDlg() }, "⇱ Inicio" to { view.select(0, 0); view.ensureVisible(0, 0) })
         ))
         onPick(); started()
@@ -378,6 +400,28 @@ class DocEditorActivity : SecureActivity() {
         val s = sel(); val c = sv?.ac ?: 0; val r0 = if (s[2] > s[0]) s[0] else 0; val r1 = if (s[2] > s[0]) s[2] else maxOf(sm.usedRows() - 1, 0)
         if (r1 <= r0) { toast("Nada que ordenar"); return }
         sm.snap(); sm.sortRows(r0, r1, c, dir); changed()
+    }
+    private fun fillSel(down: Boolean) {
+        val s = sel(); if ((down && s[2] <= s[0]) || (!down && s[3] <= s[1])) { toast("Selecciona un rango: se copia la primera " + (if (down) "fila" else "columna")); return }
+        sm.snap(); sm.fill(s[0], s[1], s[2], s[3], down); changed()
+    }
+    private fun seriesSel() {
+        val s = sel(); if (s[2] <= s[0]) { toast("Selecciona un rango de varias filas"); return }
+        sm.snap(); sm.series(s[0], s[1], s[2], s[3]); changed()
+    }
+    private fun sheetFindDlg() {
+        val v = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(px(20), px(8), px(20), 0) }
+        val q = input(v, "Buscar"); val w = input(v, "Reemplazar por (opcional)")
+        AlertDialog.Builder(this).setTitle("Buscar en la hoja").setView(v)
+            .setPositiveButton("Siguiente") { _, _ ->
+                val t = q.text.toString(); val a = sv ?: return@setPositiveButton
+                val r = sm.find(t, a.ar, a.ac)
+                if (r == null) toast("No se encontró") else { a.select(r.first, r.second); a.ensureVisible(r.first, r.second); onPick(); sheetFindDlg() }
+            }
+            .setNeutralButton("Reemplazar todo") { _, _ ->
+                val t = q.text.toString(); if (t.isEmpty()) return@setNeutralButton
+                sm.snap(); val n = sm.replaceAll(t, w.text.toString()); if (n == 0) { sm.undo(); toast("No se encontró") } else { changed(); toast("$n celdas cambiadas") }
+            }.setNegativeButton("Cerrar", null).show()
     }
     private fun gotoDlg() {
         val v = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(px(20), px(8), px(20), 0) }
@@ -475,9 +519,25 @@ class DocEditorActivity : SecureActivity() {
             }.show()
         }.show()
     }
+    private fun versions() {
+        lifecycleScope.launch {
+            try {
+                val l = withContext(Dispatchers.IO) { Api.docVersions(id) }
+                if (l.isEmpty()) { toast("Aún no hay versiones anteriores"); return@launch }
+                val df = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT)
+                AlertDialog.Builder(this@DocEditorActivity).setTitle("Restaurar versión").setItems(l.map { df.format(Date(it.ts)) + " · " + (it.size / 1024 + 1) + " KB" }.toTypedArray()) { _, i ->
+                    AlertDialog.Builder(this@DocEditorActivity).setMessage("Se guarda tu versión actual en el historial y se vuelve a esta.").setPositiveButton("Restaurar") { _, _ ->
+                        lifecycleScope.launch { try { withContext(Dispatchers.IO) { Api.docRestore(id, l[i].ts) }; dirty = false; recreate() } catch (e: Exception) { toast(e.message ?: "Error") } }
+                    }.setNegativeButton("Cancelar", null).show()
+                }.show()
+            } catch (e: Exception) { toast(e.message ?: "Error (¿servidor 2.32 o superior?)") }
+        }
+    }
     private fun more() {
-        AlertDialog.Builder(this).setItems(arrayOf("Formato del archivo guardado (.$fmt)", "Abrir el editor completo en el navegador", "Eliminar documento")) { _, i ->
+        AlertDialog.Builder(this).setItems(arrayOf("Formato del archivo guardado (.$fmt)", "Abrir el editor completo en el navegador", "Historial de versiones", "Duplicar documento", "Eliminar documento")) { _, i ->
             when (i) {
+                2 -> versions()
+                3 -> save(true) { lifecycleScope.launch { try { withContext(Dispatchers.IO) { Api.docDuplicate(id) }; toast("Copia creada en tu lista de documentos") } catch (e: Exception) { toast(e.message ?: "Error") } } }
                 0 -> { val f = st.formats[kind].orEmpty(); AlertDialog.Builder(this).setTitle("Formato del archivo").setItems(f.map { "." + it }.toTypedArray()) { _, k -> fmt = f[k]; mark(); save(true) }.show() }
                 1 -> save(true) { Browse.open(this, Prefs.server + "/office.html") }
                 else -> AlertDialog.Builder(this).setTitle("Eliminar documento").setMessage("Se borrará el documento y su archivo en Documentos.").setPositiveButton("Eliminar") { _, _ ->

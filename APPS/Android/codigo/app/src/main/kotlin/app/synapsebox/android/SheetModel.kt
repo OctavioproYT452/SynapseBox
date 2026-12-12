@@ -58,10 +58,51 @@ class SheetModel {
     // ---------- filas y columnas ----------
     private fun <T> remap(m: HashMap<Int, T>, f: (Int, Int) -> Int): HashMap<Int, T> { val o = HashMap<Int, T>(m.size * 2); for ((k, v) in m) { val n = f(k / K, k % K); if (n >= 0) o[n] = v }; return o }
     private fun apply(f: (Int, Int) -> Int) { val c = remap(cells, f); val s = remap(styles, f); cells.clear(); cells.putAll(c); styles.clear(); styles.putAll(s); cache.clear() }
-    fun insertRows(at: Int, n: Int) { if (rows + n > MAXR) return; apply { r, c -> (if (r >= at) r + n else r) * K + c }; rows += n }
-    fun deleteRows(at: Int, n: Int) { apply { r, c -> if (r in at until at + n) -1 else (if (r >= at + n) r - n else r) * K + c }; rows = maxOf(20, rows - n) }
-    fun insertCols(at: Int, n: Int) { if (cols + n > MAXC) return; apply { r, c -> r * K + (if (c >= at) c + n else c) }; cols += n }
-    fun deleteCols(at: Int, n: Int) { apply { r, c -> if (c in at until at + n) -1 else r * K + (if (c >= at + n) c - n else c) }; cols = maxOf(8, cols - n) }
+    /** Reajusta las referencias de todas las fórmulas cuando se mueven filas o columnas (como Excel). */
+    private fun fixRefs(map: (Int, Int) -> Pair<Int, Int>?) {
+        for ((k, v) in cells.entries.toList()) if (v.startsWith("=")) cells[k] = SheetEngine.rewrite(v) { r, c, _, _ -> map(r, c) }
+        cache.clear()
+    }
+    fun insertRows(at: Int, n: Int) { if (rows + n > MAXR) return; apply { r, c -> (if (r >= at) r + n else r) * K + c }; rows += n; fixRefs { r, c -> (if (r >= at) r + n else r) to c } }
+    fun deleteRows(at: Int, n: Int) { apply { r, c -> if (r in at until at + n) -1 else (if (r >= at + n) r - n else r) * K + c }; rows = maxOf(20, rows - n); fixRefs { r, c -> if (r in at until at + n) null else (if (r >= at + n) r - n else r) to c } }
+    fun insertCols(at: Int, n: Int) { if (cols + n > MAXC) return; apply { r, c -> r * K + (if (c >= at) c + n else c) }; cols += n; fixRefs { r, c -> r to (if (c >= at) c + n else c) } }
+    fun deleteCols(at: Int, n: Int) { apply { r, c -> if (c in at until at + n) -1 else r * K + (if (c >= at + n) c - n else c) }; cols = maxOf(8, cols - n); fixRefs { r, c -> if (c in at until at + n) null else r to (if (c >= at + n) c - n else c) } }
+
+    // ---------- rellenar, buscar y reemplazar ----------
+    private fun shifted(f: String, dr: Int, dc: Int) = SheetEngine.rewrite(f) { r, c, ar, ac -> (if (ar) r else r + dr) to (if (ac) c else c + dc) }
+    /** Rellenar hacia abajo / a la derecha: copia la primera fila (o columna) del rango; las fórmulas ajustan sus referencias relativas. */
+    fun fill(r0: Int, c0: Int, r1: Int, c1: Int, down: Boolean) {
+        if (down) for (c in c0..c1) for (r in r0 + 1..r1) copyCell(r0, c, r, c, r - r0, 0)
+        else for (r in r0..r1) for (c in c0 + 1..c1) copyCell(r, c0, r, c, 0, c - c0)
+        cache.clear()
+    }
+    private fun copyCell(sr: Int, sc: Int, dr: Int, dc: Int, shR: Int, shC: Int) {
+        val v = get(sr, sc); put(dr, dc, if (v.startsWith("=")) shifted(v, shR, shC) else v); grow(dr, dc)
+        val st = styles[sr * K + sc]; if (st != null) styles[dr * K + dc] = st.copy() else styles.remove(dr * K + dc)
+    }
+    /** Serie numérica hacia abajo con el paso de las dos primeras celdas (o 1 si solo hay una). Si no son números, copia. */
+    fun series(r0: Int, c0: Int, r1: Int, c1: Int) {
+        for (c in c0..c1) {
+            val a = value(r0, c) as? Double; val b = if (r1 > r0) value(r0 + 1, c) as? Double else null
+            if (a == null || get(r0, c).startsWith("=")) { fill(r0, c, r1, c, true); continue }
+            val step = if (b != null && r1 > r0 + 1) b - a else 1.0
+            for (r in r0 + 1..r1) { if (r == r0 + 1 && b != null && r1 > r0 + 1) continue; put(r, c, SheetEngine.show(a + step * (r - r0))); grow(r, c) }
+        }
+        cache.clear()
+    }
+    /** Siguiente celda (en orden de filas) cuyo texto o valor contiene `q`, después de (r, c); da la vuelta al llegar al final. */
+    fun find(q: String, r: Int, c: Int): Pair<Int, Int>? {
+        if (q.isEmpty()) return null
+        val ql = q.lowercase(); val keys = cells.keys.sorted(); val start = r * K + c
+        val hit = { k: Int -> (cells[k] ?: "").lowercase().contains(ql) || shown(k / K, k % K).lowercase().contains(ql) }
+        val k = keys.firstOrNull { it > start && hit(it) } ?: keys.firstOrNull { it <= start && hit(it) } ?: return null
+        return (k / K) to (k % K)
+    }
+    fun replaceAll(q: String, with: String): Int {
+        if (q.isEmpty()) return 0
+        var n = 0; for ((k, v) in cells.entries.toList()) if (v.contains(q, ignoreCase = true)) { cells[k] = v.replace(q, with, ignoreCase = true); n++ }
+        cache.clear(); return n
+    }
 
     /** Ordena las filas r0..r1 por la columna `col` (números como números, el resto como texto), moviendo también los formatos. */
     fun sortRows(r0: Int, r1: Int, col: Int, dir: Int) {

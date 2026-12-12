@@ -280,7 +280,7 @@ El servidor incluye, sin configuración previa, una página pública `/legal.htm
 - **Historial de accesos:** `GET /api/security/logins?limit=` devuelve los últimos inicios de sesión correctos y fallidos (fecha, IP, dispositivo); se guardan 180 días y 200 por usuario.
 - `GET /api/client/info`: `api` sube a 5 y anuncia `notes`, `logins` y `share-limits`.
 
-### Editor de documentos con LibreOffice (2.30.0, rediseñado en 2.31.0)
+### Editor de documentos con LibreOffice (2.30.0, rediseñado en 2.31.0, historial en 2.32.0)
 
 Si el servidor tiene **LibreOffice** instalado (el mismo que usa la vista previa; ver [Visor de documentos](#visor-de-documentos)), el menú de usuario muestra **Documentos** (`/office.html`). Sin LibreOffice la opción no aparece y las rutas `/api/office/docs*` responden 501.
 
@@ -295,6 +295,7 @@ Si el servidor tiene **LibreOffice** instalado (el mismo que usa la vista previa
   - Presentación: `odp pptx ppt pdf png jpg svg html`.
 - **Abrir archivos existentes** de tu carpeta (docx, odt, rtf, txt, html, xlsx, ods, csv) para editarlos. Las presentaciones existentes no se abren en el editor, pero se pueden convertir con `/api/office/convert`.
 - **Alcance real:** es un editor propio en el navegador y LibreOffice hace las conversiones; no es LibreOffice completo en pantalla (eso exigiría Collabora Online/OnlyOffice). El formato avanzado de un archivo importado (estilos complejos, macros, gráficos) puede perderse al editarlo. El HTML se limpia antes de convertir (sin scripts ni recursos externos).
+- **Historial, duplicar y búsqueda (2.32.0):** `GET /api/office/docs/:id/versions` lista las versiones guardadas (`ts` en milisegundos y `size`), `GET /api/office/docs/:id/versions/:ts` devuelve su contenido, `POST /api/office/docs/:id/versions/:ts/restore` la restaura (la versión actual se guarda antes), `POST /api/office/docs/:id/duplicate` crea «Nombre (copia)» y `GET /api/office/docs?q=texto&kind=text|sheet|slides` filtra la lista. Las versiones viven en `Documentos/.sbdocs/versions/<id>/` y cuentan para tu espacio. La lista de documentos y las conversiones se guardan en memoria (la caché de conversiones usa hasta 40 MB) para que no se repita trabajo.
 - **API:** `GET /api/office/status`, `GET`/`POST /api/office/docs`, `GET`/`PUT`/`DELETE /api/office/docs/:id`, `GET /api/office/docs/:id/export?format=`, `POST /api/office/docs/:id/save-as`, `POST /api/office/import` y `GET /api/office/convert?path=&format=`. `/api/session` incluye `office` y `/api/client/info` anuncia la característica `documents`.
 
 ### Limpieza de espacio

@@ -372,6 +372,13 @@ impl Api {
         let r = json_of(self.send(self.rb(Method::PUT, &format!("api/office/docs/{}", id), true).header("Content-Type", "application/json").body(b.to_string()), true)?)?;
         Ok(r["name"].as_str().unwrap_or(name).to_string())
     }
+    pub fn doc_duplicate(&self, id: &str) -> R<String> { Ok(s(&self.post(&format!("api/office/docs/{}/duplicate", id), &json!({}), true)?["doc"], "id")) }
+    /// Versiones anteriores de un documento (servidor 2.32+): (marca de tiempo en ms, tamaño en bytes), de la más nueva a la más antigua.
+    pub fn doc_versions(&self, id: &str) -> R<Vec<(i64, i64)>> {
+        let j = self.get(&format!("api/office/docs/{}/versions", id), &[])?;
+        Ok(arr(&j, "versions").iter().map(|o| (o["ts"].as_i64().unwrap_or(0), o["size"].as_i64().unwrap_or(0))).collect())
+    }
+    pub fn doc_restore(&self, id: &str, ts: i64) -> R<()> { self.post(&format!("api/office/docs/{}/versions/{}/restore", id, ts), &json!({}), true).map(|_| ()) }
     pub fn doc_delete(&self, id: &str) -> R<()> { self.send(self.rb(Method::DELETE, &format!("api/office/docs/{}", id), true), true).map(|_| ()) }
     pub fn doc_save_as(&self, id: &str, fmt: &str) -> R<String> { Ok(s(&self.post(&format!("api/office/docs/{}/save-as", id), &json!({"format": fmt}), true)?, "path")) }
     pub fn doc_import(&self, path: &str) -> R<String> { Ok(s(&self.post("api/office/import", &json!({"path": path}), true)?["doc"], "id")) }

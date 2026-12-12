@@ -200,6 +200,10 @@ impl SheetUi {
         { let mut s = self.sh.borrow_mut(); let cur = (s.rows.clone(), s.styles.clone());
           let prev = if redo { s.redo.pop() } else { s.undo.pop() }; let Some(p) = prev else { return };
           if redo { s.undo.push(cur); } else { s.redo.push(cur); } s.rows = p.0; s.styles = p.1;
+          if row { if add { core::fix_rows(&mut s.rows, &|r, c| Some((if r >= at { r + n } else { r }, c))); }
+                   else { core::fix_rows(&mut s.rows, &|r, c| if r >= at && r < at + n { None } else { Some((if r >= at + n { r - n } else { r }, c)) }); } }
+          else if add { core::fix_rows(&mut s.rows, &|r, c| Some((r, if c >= at { c + n } else { c }))); }
+          else { core::fix_rows(&mut s.rows, &|r, c| if c >= at && c < at + n { None } else { Some((r, if c >= at + n { c - n } else { c })) }); }
           let (nr, nc) = (s.rows.len(), s.rows[0].len()); s.dr = s.dr.min(nr); s.dc = s.dc.min(nc); s.a = (s.a.0.min(s.dr - 1), s.a.1.min(s.dc - 1)); s.e = s.a; }
         self.rebuild(); (self.mark)();
     }
@@ -289,6 +293,27 @@ impl SheetUi {
           let (nr, nc) = (s.rows.len(), s.rows[0].len()); s.dr = s.dr.min(nr); s.dc = s.dc.min(nc); s.a = (s.a.0.min(nr - 1), s.a.1.min(nc - 1)); s.e = s.a; let _ = (r1, c1); }
         self.rebuild(); (self.mark)();
     }
+    fn fill(self: &Rc<Self>, down: bool) {
+        let (r0, c0, r1, c1) = self.rect(); if (down && r1 <= r0) || (!down && c1 <= c0) { self.pos.set_label("Selecciona un rango: se copia la primera fila o columna"); return }
+        self.snap(); { let mut s = self.sh.borrow_mut(); core::fill(&mut s.rows, r0, c0, r1, c1, down); } self.refresh(); (self.mark)();
+    }
+    fn series(self: &Rc<Self>) {
+        let (r0, c0, r1, c1) = self.rect(); if r1 <= r0 { self.pos.set_label("Selecciona un rango de varias filas"); return }
+        self.snap(); { let mut s = self.sh.borrow_mut(); core::series(&mut s.rows, r0, c0, r1, c1); } self.refresh(); (self.mark)();
+    }
+    fn find_dlg(self: &Rc<Self>) {
+        let (w, b) = tools::modal(&self.win, "Buscar en la hoja");
+        let q = gtk::Entry::builder().placeholder_text("Buscar").build(); let r = gtk::Entry::builder().placeholder_text("Reemplazar por (opcional)").build(); let info = dim("");
+        b.append(&q); b.append(&r); b.append(&info);
+        let (m1, q1, i1) = (self.clone(), q.clone(), info.clone());
+        let (m2, q2, r2, i2) = (self.clone(), q.clone(), r.clone(), info.clone()); let w3 = w.clone();
+        tools::buttons(&b, vec![
+            ("Siguiente", "", tools::cb(move || { let a = m1.sh.borrow().a; let hit = core::find(&m1.sh.borrow().rows, &q1.text(), a); match hit { Some((rr, cc)) => { i1.set_label(""); m1.select(rr, cc, false); } None => i1.set_label("No se encontró") } })),
+            ("Reemplazar todo", "flat", tools::cb(move || { m2.snap(); let n = { let mut s = m2.sh.borrow_mut(); core::replace_all(&mut s.rows, &q2.text(), &r2.text()) }; if n == 0 { m2.undo(false); i2.set_label("No se encontró"); } else { i2.set_label(&format!("{} celdas cambiadas", n)); m2.refresh(); (m2.mark)(); } })),
+            ("Cerrar", "flat", tools::cb(move || w3.close())),
+        ]);
+        w.present();
+    }
     fn more(self: &Rc<Self>, rows: bool) { { let mut s = self.sh.borrow_mut(); if rows { s.dr = (s.dr + 20).min(s.rows.len()); } else { s.dc = (s.dc + 6).min(s.rows[0].len()); } } self.rebuild(); }
     fn go(&self, dr: isize, dc: isize, ext: bool) {
         let (cur, mr, mc) = { let s = self.sh.borrow(); (if ext { s.e } else { s.a }, s.dr, s.dc) };
@@ -314,7 +339,8 @@ fn sheet_body(c: &Ctx, d: &Value, mark: Rc<dyn Fn()>) -> (gtk::Widget, Rc<dyn Fn
     t!("N", "Negrita", |u| u.toggle(f_b)); t!("K", "Cursiva", |u| u.toggle(f_i)); t!("S", "Subrayado", |u| u.toggle(f_u)); r.append(&sep());
     t!("⬅", "Izquierda", |u| u.style(|s| s.a = Some('l'))); t!("↔", "Centrar", |u| u.style(|s| s.a = Some('c'))); t!("➡", "Derecha", |u| u.style(|s| s.a = Some('r')));
     { let u = ui.clone(); r.append(&palette_btn("Relleno", false, move |c| u.style(|s| s.bg = c.clone()))); } { let u = ui.clone(); r.append(&palette_btn("Color", true, move |c| u.style(|s| s.fg = c.clone()))); }
-    r.append(&sep()); t!("Σ", "Autosuma", |u| u.autosum()); t!("A→Z", "Ordenar ascendente por la columna", |u| u.sort(true)); t!("Z→A", "Ordenar descendente", |u| u.sort(false)); r.append(&sep());
+    r.append(&sep()); t!("Σ", "Autosuma", |u| u.autosum()); t!("A→Z", "Ordenar ascendente por la columna", |u| u.sort(true)); t!("Z→A", "Ordenar descendente", |u| u.sort(false));
+    t!("↓ Rellenar", "Rellenar hacia abajo (copia la primera fila; ajusta fórmulas)", |u| u.fill(true)); t!("→ Rellenar", "Rellenar a la derecha", |u| u.fill(false)); t!("Serie", "Serie numérica hacia abajo", |u| u.series()); t!("Buscar", "Buscar y reemplazar", |u| u.find_dlg()); r.append(&sep());
     t!("+ Fila", "Insertar fila", |u| u.structure(true, true)); t!("− Fila", "Eliminar fila", |u| u.structure(true, false)); t!("+ Col", "Insertar columna", |u| u.structure(false, true)); t!("− Col", "Eliminar columna", |u| u.structure(false, false)); r.append(&sep());
     t!("Más filas", "Mostrar 20 filas más", |u| u.more(true)); t!("Más columnas", "Mostrar 6 columnas más", |u| u.more(false));
     let mut names = vec!["ƒx Función"]; names.extend(FUNCS.iter().copied()); let dd = gtk::DropDown::from_strings(&names);
@@ -450,17 +476,22 @@ fn fmts(st: &OfficeStatus, kind: &str) -> Vec<String> {
     st.formats.get(kind).filter(|v| !v.is_empty()).cloned().unwrap_or_else(|| match kind { "sheet" => vec!["xlsx", "ods", "csv", "pdf"], "slides" => vec!["pptx", "odp", "pdf"], _ => vec!["docx", "odt", "pdf", "txt", "html", "rtf"] }.into_iter().map(String::from).collect())
 }
 #[derive(Clone)]
-struct L { win: gtk::ApplicationWindow, stack: gtk::Stack, list: gtk::Box, msg: gtk::Label, st: Rc<RefCell<Option<Rc<OfficeStatus>>>>, name: gtk::Entry, imp: gtk::Entry }
+struct L { all: Rc<RefCell<Vec<DocInfo>>>, q: gtk::Entry, win: gtk::ApplicationWindow, stack: gtk::Stack, list: gtk::Box, msg: gtk::Label, st: Rc<RefCell<Option<Rc<OfficeStatus>>>>, name: gtk::Entry, imp: gtk::Entry }
 impl L {
     fn load(&self) {
         while let Some(c) = self.list.first_child() { self.list.remove(&c); } self.msg.set_label("Cargando…");
         let (me, c) = (self.clone(), Config::load());
         bg(move || -> R<(OfficeStatus, Vec<DocInfo>)> { let a = Api::new(&c.server, &c.token); let st = a.office_status()?; let l = if st.available { a.docs()? } else { vec![] }; Ok((st, l)) }, move |r| match r {
-            Ok((st, l)) => { me.msg.set_label(if st.available { "" } else { "Este servidor no tiene LibreOffice instalado: los documentos no están disponibles." }); *me.st.borrow_mut() = Some(Rc::new(st)); me.show(l); }
+            Ok((st, l)) => { me.msg.set_label(if st.available { "" } else { "Este servidor no tiene LibreOffice instalado: los documentos no están disponibles." }); *me.st.borrow_mut() = Some(Rc::new(st)); *me.all.borrow_mut() = l; me.filter(); }
             Err(e) => me.msg.set_label(&match e { api::Fail::Auth => "La sesión ha caducado: vuelve a iniciar sesión.".to_string(), _ if api::old_server(&e) => "Tu servidor no tiene los documentos: necesita SynapseBox 2.30 o superior con LibreOffice.".into(), _ => e.to_string() }) });
     }
+    fn filter(&self) {
+        let k = self.q.text().trim().to_lowercase(); let l: Vec<DocInfo> = self.all.borrow().iter().filter(|d| k.is_empty() || d.name.to_lowercase().contains(&k)).cloned().collect();
+        while let Some(c) = self.list.first_child() { self.list.remove(&c); }
+        if l.is_empty() { self.list.append(&dim(if self.all.borrow().is_empty() { "Aún no tienes documentos." } else { "Sin resultados." })); return }
+        self.show(l);
+    }
     fn show(&self, l: Vec<DocInfo>) {
-        if l.is_empty() { self.list.append(&dim("Aún no tienes documentos.")); }
         for d in l {
             let r = hbox(8); r.set_margin_top(4); r.set_margin_bottom(4); let col = vbox(0); col.set_hexpand(true);
             let name = lbl(&d.name); name.add_css_class("kbadge"); name.add_css_class(&format!("k-{}", d.kind)); name.set_halign(gtk::Align::Start); col.append(&name);
@@ -468,7 +499,9 @@ impl L {
             let (me, id) = (self.clone(), d.id.clone()); let o = btn("Abrir", ""); o.set_valign(gtk::Align::Center); o.connect_clicked(move |_| me.open(&id)); r.append(&o);
             let (me, id) = (self.clone(), d.id.clone()); let x = btn("Eliminar", "flat"); x.set_valign(gtk::Align::Center);
             x.connect_clicked(move |_| { let (m2, id) = (me.clone(), id.clone()); tools::confirm(&me.win, "El documento se eliminará del servidor.", move || { let (m3, id, c) = (m2.clone(), id.clone(), Config::load()); bg(move || Api::new(&c.server, &c.token).doc_delete(&id), move |_| m3.load()); }); });
-            r.append(&x); self.list.append(&r);
+            let (me, id) = (self.clone(), d.id.clone()); let dp = btn("Duplicar", "flat"); dp.set_valign(gtk::Align::Center);
+            dp.connect_clicked(move |_| { let (m3, id, c) = (me.clone(), id.clone(), Config::load()); bg(move || Api::new(&c.server, &c.token).doc_duplicate(&id), move |r| match r { Ok(_) => m3.load(), Err(e) => m3.msg.set_label(&e.to_string()) }); });
+            r.append(&dp); r.append(&x); self.list.append(&r);
         }
     }
     fn open(&self, id: &str) {
@@ -479,6 +512,23 @@ impl L {
         let n = self.name.text().trim().to_string(); let name = if n.is_empty() { label.to_string() } else { n }; self.name.set_text("");
         let (me, c, k) = (self.clone(), Config::load(), kind.to_string());
         bg(move || Api::new(&c.server, &c.token).doc_create(&k, &name), move |r| match r { Ok(id) => me.open(&id), Err(e) => me.msg.set_label(&e.to_string()) });
+    }
+    fn versions(&self, ctx: &Ctx) {
+        let (me, c, id, ctx) = (self.clone(), Config::load(), ctx.ed.borrow().id.clone(), ctx.clone());
+        bg(move || Api::new(&c.server, &c.token).doc_versions(&id), move |r| match r {
+            Err(e) => ctx.status.set_label(&format!("{} (¿servidor 2.32 o superior?)", e)),
+            Ok(v) if v.is_empty() => ctx.status.set_label("Aún no hay versiones anteriores"),
+            Ok(v) => {
+                let (w, b) = tools::modal(&me.win, "Restaurar versión"); b.append(&dim("Se guarda tu versión actual en el historial y se vuelve a la elegida."));
+                for (ts, size) in v {
+                    let (me2, ctx2, w2) = (me.clone(), ctx.clone(), w.clone()); let lb = btn(&format!("{} · {} KB", when(ts), size / 1024 + 1), "flat");
+                    lb.connect_clicked(move |_| { w2.close(); let (m3, c3, id, cf) = (me2.clone(), ctx2.clone(), ctx2.ed.borrow().id.clone(), Config::load()); c3.ed.borrow_mut().dirty = false;
+                        bg(move || { let a = Api::new(&cf.server, &cf.token); a.doc_restore(&id, ts)?; a.doc_get(&id) }, move |r| match r { Ok(d) => { c3.alive.set(false); m3.editor(&d); } Err(e) => c3.status.set_label(&e.to_string()) }); });
+                    b.append(&lb);
+                }
+                let w3 = w.clone(); tools::buttons(&b, vec![("Cerrar", "flat", tools::cb(move || w3.close()))]); w.present();
+            }
+        });
     }
     fn editor(&self, d: &Value) {
         let Some(st) = self.st.borrow().clone() else { return };
@@ -500,6 +550,9 @@ impl L {
             let (c1, f1, p1) = (ctx.clone(), f.clone(), pop.clone()); let b1 = btn("Descargar", "flat"); b1.connect_clicked(move |_| { p1.popdown(); c1.export(&f1, false); }); row.append(&b1);
             let (c2, f2, p2) = (ctx.clone(), f.clone(), pop.clone()); let b2 = btn("Copia en el servidor", "flat"); b2.connect_clicked(move |_| { p2.popdown(); c2.export(&f2, true); }); row.append(&b2); pv.append(&row); }
         pop.set_child(Some(&pv)); head.append(&gtk::MenuButton::builder().label("Exportar").popover(&pop).build());
+        { let (c, me) = (ctx.clone(), self.clone()); let b = btn("Versiones", "flat"); b.connect_clicked(move |_| me.versions(&c)); head.append(&b); }
+        { let (c, me) = (ctx.clone(), self.clone()); let b = btn("Duplicar", "flat"); b.connect_clicked(move |_| { let (m2, id) = (me.clone(), c.ed.borrow().id.clone()); let st = c.status.clone();
+            let then: Rc<dyn Fn()> = Rc::new(move || { let (st, id, cf) = (st.clone(), id.clone(), Config::load()); let _ = &m2; bg(move || Api::new(&cf.server, &cf.token).doc_duplicate(&id), move |r| st.set_label(&match r { Ok(_) => "Copia creada en tu lista de documentos".to_string(), Err(e) => e.to_string() })); }); c.save(Some(then)); }); head.append(&b); }
         let page = vbox(0); page.append(&head); page.append(&body); body.set_vexpand(true);
         if let Some(o) = self.stack.child_by_name("ed") { self.stack.remove(&o); }
         self.stack.add_named(&page, Some("ed")); self.stack.set_visible_child_name("ed");
@@ -518,14 +571,15 @@ pub(super) fn build_docs(win: &gtk::ApplicationWindow) -> gtk::Widget {
     let name = gtk::Entry::builder().placeholder_text("Nombre del documento").hexpand(true).build();
     let imp = gtk::Entry::builder().placeholder_text("Abrir archivo existente: ruta en tu carpeta (docx, odt, xlsx, ods, csv, txt…)").hexpand(true).build();
     let list = vbox(2);
-    let l = L { win: win.clone(), stack: gtk::Stack::new(), list: list.clone(), msg, st: Rc::new(RefCell::new(None)), name: name.clone(), imp: imp.clone() };
+    let sq = gtk::Entry::builder().placeholder_text("Buscar documento").hexpand(true).build();
+    let l = L { all: Rc::new(RefCell::new(vec![])), q: sq.clone(), win: win.clone(), stack: gtk::Stack::new(), list: list.clone(), msg, st: Rc::new(RefCell::new(None)), name: name.clone(), imp: imp.clone() };
     let nc = card(Some("Nuevo documento")); let nr = hbox(8); nr.append(&name);
     for (k, t) in KINDS { let b = btn(t, ""); b.add_css_class("kbadge"); b.add_css_class(&format!("k-{}", k)); let me = l.clone(); b.connect_clicked(move |_| me.create(k, t)); nr.append(&b); }
     nc.append(&nr); let ir = hbox(8); ir.append(&imp); let ob = btn("Abrir", "");
     { let me = l.clone(); ob.connect_clicked(move |_| { let pth = me.imp.text().trim().to_string(); if pth.is_empty() { return } me.imp.set_text(""); let (m2, c) = (me.clone(), Config::load());
         bg(move || Api::new(&c.server, &c.token).doc_import(&pth), move |r| match r { Ok(id) => m2.open(&id), Err(e) => m2.msg.set_label(&e.to_string()) }); }); }
     ir.append(&ob); nc.append(&ir); body.append(&nc);
-    let lc = card(Some("Tus documentos")); lc.append(&list); body.append(&lc);
+    let lc = card(Some("Tus documentos")); { let me = l.clone(); sq.connect_changed(move |_| me.filter()); } lc.append(&sq); lc.append(&list); body.append(&lc);
     let first = page(&h, &body);
     l.stack.add_named(&first, Some("list")); l.stack.set_visible_child_name("list");
     { let me = l.clone(); first.connect_map(move |_| me.load()); }

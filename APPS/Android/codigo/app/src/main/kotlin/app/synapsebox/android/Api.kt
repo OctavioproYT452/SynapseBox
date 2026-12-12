@@ -367,6 +367,10 @@ object Api {
         val b = JSONObject().put("content", content).put("name", name).put("fmt", fmt)
         return call(Request.Builder().url(url("api/office/docs/$id")).put(b.toString().toRequestBody(JSON))) { JSONObject(it.body?.string().orEmpty()).optString("name", name) }
     }
+    class DocVer(val ts: Long, val size: Long)
+    fun docDuplicate(id: String): String = call(post("api/office/docs/$id/duplicate", JSONObject())) { JSONObject(it.body?.string().orEmpty()).getJSONObject("doc").getString("id") }
+    fun docVersions(id: String): List<DocVer> = getJ("api/office/docs/$id/versions").optJSONArray("versions").mapObj { DocVer(it.optLong("ts"), it.optLong("size")) }
+    fun docRestore(id: String, ts: Long) { call(post("api/office/docs/$id/versions/$ts/restore", JSONObject())) { } }
     fun docDelete(id: String) { call(Request.Builder().url(url("api/office/docs/$id")).delete()) { } }
     fun docSaveAs(id: String, format: String): String = call(post("api/office/docs/$id/save-as", JSONObject().put("format", format))) { JSONObject(it.body?.string().orEmpty()).optString("path") }
     fun docImport(path: String): String = call(post("api/office/import", JSONObject().put("path", path))) { JSONObject(it.body?.string().orEmpty()).getJSONObject("doc").getString("id") }

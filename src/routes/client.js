@@ -13,8 +13,8 @@ const { space, relOf, moved, removed } = require("../services/collab");
 const trash = require("../services/trash");
 const ver = require("../version");
 
-const API_LEVEL = 6; // sube cuando se añade algo que los clientes puedan necesitar detectar
-const FEATURES = ["bearer", "sync-tree", "sync-since", "sync-file", "resumable-upload", "sync-move", "sync-delete-batch", "sync-hash", "download-range", "client-update", "by-type", "empty-folders", "notes", "logins", "share-limits", "documents"];
+const API_LEVEL = 7; // sube cuando se añade algo que los clientes puedan necesitar detectar
+const FEATURES = ["bearer", "sync-tree", "sync-since", "sync-file", "resumable-upload", "sync-move", "sync-delete-batch", "sync-hash", "download-range", "client-update", "by-type", "empty-folders", "notes", "logins", "share-limits", "documents", "doc-versions"];
 const PLATFORMS = ["android", "windows", "linux", "macos"];
 
 // ---------- Información para clientes ----------

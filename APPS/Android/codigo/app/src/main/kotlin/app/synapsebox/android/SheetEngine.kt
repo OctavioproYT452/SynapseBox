@@ -6,6 +6,14 @@ object SheetEngine {
     private fun colIdx(s: String): Int = s.uppercase().fold(0) { a, c -> a * 26 + (c - 'A' + 1) } - 1
 
     /** Valor de la celda (r,c): Double, String, Boolean o "#ERR". */
+    private val TOKEN = Regex("(\"[^\"]*\")|(?<![A-Za-z0-9_])(\\$?)([A-Za-z]{1,3})(\\$?)(\\d+)(?![A-Za-z0-9_(])")
+    /** Reescribe las referencias A1 de una fórmula. `map(fila, col, filaAbsoluta, colAbsoluta)` da la nueva posición, o null si la celda desaparece (queda #REF!). */
+    fun rewrite(f: String, map: (Int, Int, Boolean, Boolean) -> Pair<Int, Int>?): String = TOKEN.replace(f) { m ->
+        if (m.groups[1] != null) m.value else {
+            val n = map(m.groupValues[5].toInt() - 1, colIdx(m.groupValues[3]), m.groupValues[2] == "$", m.groupValues[4] == "$")
+            if (n == null || n.first < 0 || n.second < 0) "#REF!" else m.groupValues[2] + colName(n.second) + m.groupValues[4] + (n.first + 1)
+        }
+    }
     private val REF = Regex("^([A-Za-z]{1,3})(\\d+)$")
 
     /** `get(r, c)` devuelve el texto de la celda; `cache` guarda los valores ya calculados (se calcula solo lo que se pide, como hace Excel con lo que se ve). */

@@ -168,7 +168,6 @@ impl<'a> Parser<'a> {
 }
 
 // ===================== Texto con marcas ⇄ HTML =====================
-fn esc(s: &str) -> String { s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;") }
 
 /// Convierte el texto con marcas en el HTML que se guarda en el servidor.
 pub fn markup_to_html(t: &str) -> String {
@@ -263,6 +262,80 @@ pub fn html_to_markup(h: &str) -> String {
     out
 }
 
+
+// ---- 1.8 / 1.7: reajuste de referencias, rellenar, serie y búsqueda (sin dependencias) ----
+/// Reescribe las referencias A1 de una fórmula (salta el texto entre comillas). `map(fila, col, fila_abs, col_abs)` devuelve la nueva posición o `None` (queda `#REF!`).
+pub fn rewrite_refs(f: &str, map: &dyn Fn(usize, usize, bool, bool) -> Option<(usize, usize)>) -> String {
+    let ch: Vec<char> = f.chars().collect(); let mut out = String::new(); let mut i = 0;
+    while i < ch.len() {
+        let c = ch[i];
+        if c == '"' { out.push(c); i += 1; while i < ch.len() { out.push(ch[i]); i += 1; if ch[i - 1] == '"' { break; } } continue; }
+        let prev_word = i > 0 && (ch[i - 1].is_ascii_alphanumeric() || ch[i - 1] == '_');
+        if !prev_word && (c == '$' || c.is_ascii_alphabetic()) {
+            let mut j = i; let ac = ch[j] == '$'; if ac { j += 1; }
+            let ls = j; while j < ch.len() && ch[j].is_ascii_alphabetic() { j += 1; }
+            let letters = j - ls;
+            if (1..=3).contains(&letters) {
+                let cs: String = ch[ls..j].iter().collect();
+                let ar = j < ch.len() && ch[j] == '$'; let mut k = if ar { j + 1 } else { j };
+                let ds = k; while k < ch.len() && ch[k].is_ascii_digit() { k += 1; }
+                let end_ok = k >= ch.len() || !(ch[k].is_ascii_alphanumeric() || ch[k] == '_' || ch[k] == '(');
+                if k > ds && end_ok {
+                    let row: usize = ch[ds..k].iter().collect::<String>().parse().unwrap_or(0);
+                    if row >= 1 {
+                        match map(row - 1, col_idx(&cs), ar, ac) {
+                            Some((nr, nc)) => { if ac { out.push('$'); } out.push_str(&col_name(nc)); if ar { out.push('$'); } out.push_str(&(nr + 1).to_string()); }
+                            None => out.push_str("#REF!"),
+                        }
+                        i = k; continue;
+                    }
+                }
+            }
+        }
+        out.push(c); i += 1;
+    }
+    out
+}
+/// Aplica `rewrite_refs` a todas las fórmulas de la hoja (al insertar o borrar filas/columnas).
+pub fn fix_rows(rows: &mut [Vec<String>], map: &dyn Fn(usize, usize) -> Option<(usize, usize)>) {
+    for r in rows.iter_mut() { for v in r.iter_mut() { if v.len() > 1 && v.starts_with('=') { *v = rewrite_refs(v, &|r, c, _, _| map(r, c)); } } }
+}
+fn shifted(f: &str, dr: isize, dc: isize) -> String {
+    rewrite_refs(f, &|r, c, ar, ac| { let nr = if ar { r as isize } else { r as isize + dr }; let nc = if ac { c as isize } else { c as isize + dc }; if nr < 0 || nc < 0 { None } else { Some((nr as usize, nc as usize)) } })
+}
+/// Rellenar: copia la primera fila (abajo) o columna (derecha) del rango; las fórmulas ajustan sus referencias relativas.
+pub fn fill(rows: &mut [Vec<String>], r0: usize, c0: usize, r1: usize, c1: usize, down: bool) {
+    let get = |rows: &[Vec<String>], r: usize, c: usize| rows.get(r).and_then(|x| x.get(c)).cloned().unwrap_or_default();
+    let put = |rows: &mut [Vec<String>], r: usize, c: usize, v: String| { if let Some(x) = rows.get_mut(r).and_then(|x| x.get_mut(c)) { *x = v; } };
+    if down { for c in c0..=c1 { let s = get(rows, r0, c); for r in r0 + 1..=r1 { let v = if s.starts_with('=') { shifted(&s, (r - r0) as isize, 0) } else { s.clone() }; put(rows, r, c, v); } } }
+    else { for r in r0..=r1 { let s = get(rows, r, c0); for c in c0 + 1..=c1 { let v = if s.starts_with('=') { shifted(&s, 0, (c - c0) as isize) } else { s.clone() }; put(rows, r, c, v); } } }
+}
+/// Serie numérica hacia abajo con el paso de las dos primeras celdas (1 si solo hay una). Si no son números, copia.
+pub fn series(rows: &mut [Vec<String>], r0: usize, c0: usize, r1: usize, c1: usize) {
+    for c in c0..=c1 {
+        let mut cache = Cache::new();
+        let a = match value(rows, r0, c, &mut cache, 0) { Val::Num(n) if !rows[r0][c].starts_with('=') => n, _ => { fill(rows, r0, c, r1, c, true); continue } };
+        let b = if r1 > r0 + 1 { if let Val::Num(n) = value(rows, r0 + 1, c, &mut cache, 0) { Some(n) } else { None } } else { None };
+        let step = b.map(|b| b - a).unwrap_or(1.0); let from = if b.is_some() { r0 + 2 } else { r0 + 1 };
+        for r in from..=r1 { rows[r][c] = Val::Num(a + step * (r - r0) as f64).show(); }
+    }
+}
+/// Siguiente celda (orden de filas) cuyo texto o valor contiene `q`, después de `from`; da la vuelta al final.
+pub fn find(rows: &[Vec<String>], q: &str, from: (usize, usize)) -> Option<(usize, usize)> {
+    if q.is_empty() { return None; }
+    let ql = q.to_lowercase(); let mut cache = Cache::new(); let mut all = Vec::new();
+    for (r, row) in rows.iter().enumerate() { for (c, raw) in row.iter().enumerate() { if raw.is_empty() { continue; }
+        if raw.to_lowercase().contains(&ql) || value(rows, r, c, &mut cache, 0).show().to_lowercase().contains(&ql) { all.push((r, c)); } } }
+    all.iter().find(|&&p| p > from).or(all.first()).copied()
+}
+/// Reemplaza `q` por `with` (sin distinguir mayúsculas) en el texto de todas las celdas; devuelve cuántas cambió.
+pub fn replace_all(rows: &mut [Vec<String>], q: &str, with: &str) -> usize {
+    if q.is_empty() { return 0 } let ql = q.to_lowercase(); let mut n = 0;
+    for row in rows.iter_mut() { for v in row.iter_mut() { let l = v.to_lowercase();
+        if l.len() == v.len() && l.contains(&ql) { let mut o = String::new(); let mut i = 0; while let Some(p) = l[i..].find(&ql) { o.push_str(&v[i..i + p]); o.push_str(with); i += p + ql.len(); } o.push_str(&v[i..]); *v = o; n += 1; } } }
+    n
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -287,5 +360,20 @@ mod tests {
         let h = "<h2 style=\"x\">Hola</h2><p>Texto <span style=\"font-weight: bold; font-size: 14pt\">fuerte</span> &amp; fin<br>otra</p><p style=\"text-align: right\">der</p>";
         assert_eq!(html_to_markup(h), "## Hola\nTexto **fuerte** & fin\notra\n[r] der");
         assert!(html_has_complex("<table><tr>")); assert!(!html_has_complex("<p>x</p>"));
+    }
+
+    #[test]
+    fn refs_fill_find() {
+        let mut m = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let _ = &mut m;
+        assert_eq!(rewrite_refs("=SUM(A1:A2)+$A$1+LOG10(B2)&\"A1\"", &|r, c, ar, ac| Some((if ar { r } else { r + 1 }, if ac { c } else { c }))), "=SUM(A2:A3)+$A$1+LOG10(B3)&\"A1\"");
+        assert_eq!(rewrite_refs("=A1+B1", &|r, c, _, _| if c == 0 { None } else { Some((r, c - 1)) }), "=#REF!+A1");
+        let mut rows = vec![vec!["1".to_string(), "=A1*2".into()], vec!["2".into(), String::new()], vec!["3".into(), String::new()]];
+        fill(&mut rows, 0, 1, 2, 1, true); assert_eq!(rows[2][1], "=A3*2");
+        let mut s = vec![vec!["2".to_string()], vec!["4".into()], vec![String::new()], vec![String::new()]];
+        series(&mut s, 0, 0, 3, 0); assert_eq!((s[2][0].as_str(), s[3][0].as_str()), ("6", "8"));
+        let mut f = vec![vec!["hola Mundo".to_string(), "x".into()]];
+        assert_eq!(find(&f, "mundo", (0, 1)), Some((0, 0))); assert_eq!(replace_all(&mut f, "HOLA", "adiós"), 1); assert_eq!(f[0][0], "adiós Mundo");
+        let mut g = vec![vec!["=A2".to_string()], vec!["5".into()]]; fix_rows(&mut g, &|r, c| Some((r + 1, c))); assert_eq!(g[0][0], "=A3");
     }
 }

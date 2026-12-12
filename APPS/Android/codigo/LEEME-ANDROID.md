@@ -22,6 +22,15 @@ Necesita un servidor SynapseBox **2.24.1 o superior** (trae la API de sincroniza
 - **Acceso a todos los archivos:** Android 11+ → permiso «Acceso a todos los archivos»; Android 7–10 → permiso de almacenamiento. Sin él no se puede sincronizar una carpeta elegida libremente.
 - **Seguridad:** el token se guarda cifrado con el Android Keystore (AES-GCM); admite 2FA; avisa si usas `http://`.
 
+## Novedades 1.14.1
+- Corregido el error de compilación de 1.14.0 (función duplicada del buscador).
+
+## Novedades 1.14.0
+- Hojas: las fórmulas se reajustan solas al insertar o borrar filas/columnas (como Excel; las celdas borradas dan #REF!).
+- Hojas: Rellenar abajo / a la derecha (ajusta referencias relativas y respeta `$`), Serie ↓ numérica y Buscar / Reemplazar todo (pestaña Datos).
+- Documentos: buscador en la lista, mantener pulsado para duplicar o eliminar.
+- Editor: Más… → Historial de versiones (restaurar) y Duplicar documento. Requiere servidor 2.32.0.
+
 ## Novedades 1.13.1
 
 - Corrección de un error de compilación en «Buscar y reemplazar» del editor de texto (receptor `Editable?` nulo).

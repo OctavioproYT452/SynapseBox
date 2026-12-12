@@ -55,6 +55,11 @@ La app mira la carpeta **`APPS/Linux/dist`** de la rama `main` de `OctavioproYT4
 
 `./uninstall.sh` (añade `--purge` para borrar también ajustes y estado; tus archivos no se tocan).
 
+## Novedades 1.8.0
+- Hojas: las fórmulas se reajustan solas al insertar o borrar filas y columnas (las celdas borradas dan #REF!).
+- Hojas: Rellenar abajo / derecha (ajusta referencias relativas y respeta `$`), Serie numérica y Buscar / Reemplazar todo.
+- Documentos: buscador en la lista, Duplicar, y en el editor Historial de versiones (restaurar) y Duplicar. Las versiones y duplicar necesitan servidor 2.32.0.
+
 ## Novedades 1.7.1
 
 - Corregido el error de compilación de la sección Documentos (`confirm` no era accesible).

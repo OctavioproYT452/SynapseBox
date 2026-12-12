@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-enum M { Status(R<OfficeStatus>), List(R<Vec<DocInfo>>), Opened(R<Value>), Created(R<String>), Saved(R<String>), Done(R<String>) }
+enum M { Status(R<OfficeStatus>), List(R<Vec<DocInfo>>), Opened(R<Value>), Created(R<String>), Saved(R<String>), Done(R<String>), Vers(R<Vec<(i64, i64)>>) }
 
 const KINDS: [(&str, &str); 3] = [("text", "Documento de texto"), ("sheet", "Hoja de cálculo"), ("slides", "Presentación")];
 const PALETTE: [[u8; 3]; 9] = [[0, 0, 0], [192, 0, 0], [237, 125, 49], [255, 217, 102], [33, 115, 70], [43, 87, 154], [112, 48, 160], [127, 127, 127], [255, 255, 255]];
@@ -31,21 +31,24 @@ fn parse_rgb(s: &str) -> Option<[u8; 3]> { let t = s.trim_start_matches('#'); if
 #[derive(Clone)]
 struct Sheet { rows: Vec<Vec<String>>, styles: HashMap<(usize, usize), CellSt> }
 
-enum Act { Save, Back, Export(String), ExportServer(String), More }
+enum Act { Save, Back, Export(String), ExportServer(String), Versions, Duplicate }
 
 struct Editor {
     id: String, kind: String, name: String, fmt: String, dirty: bool, saving: bool, last_save: Instant, status: String, tab: usize,
     // texto
-    text: String, zoom: f32, preview: bool, complex: bool, find: Option<(String, String)>, req: Option<String>,
+    text: String, zoom: f32, preview: bool, complex: bool, find: Option<(String, String)>,
     // hoja
     sh: Sheet, a: (usize, usize), e: (usize, usize), fx: String, fx_focus: bool, undo: Vec<Sheet>, redo: Vec<Sheet>, dr: usize, dc: usize,
     // presentación
     theme: String, slides: Vec<Sl>, cur: usize, present: Option<usize>,
+    // buscar y reemplazar en la hoja: (buscar, reemplazar, aviso)
+    sfind: Option<(String, String, String)>,
 }
 
 pub struct Docs {
     tx: mpsc::Sender<M>, rx: mpsc::Receiver<M>, busy: bool, msg: Option<(bool, String)>,
     st: Option<OfficeStatus>, list: Vec<DocInfo>, loaded: bool, ed: Option<Editor>, new_name: String, imp: String, confirm_del: Option<String>,
+    q: String, vers: Option<Vec<(i64, i64)>>, dup_after: bool,
 }
 
 fn fmsg(e: &Fail) -> String {
@@ -55,7 +58,7 @@ fn fmsg(e: &Fail) -> String {
 impl Docs {
     pub fn new() -> Self {
         let (tx, rx) = mpsc::channel();
-        Docs { tx, rx, busy: false, msg: None, st: None, list: vec![], loaded: false, ed: None, new_name: String::new(), imp: String::new(), confirm_del: None }
+        Docs { tx, rx, busy: false, msg: None, st: None, list: vec![], loaded: false, ed: None, new_name: String::new(), imp: String::new(), confirm_del: None, q: String::new(), vers: None, dup_after: false }
     }
     pub fn reset(&mut self) { self.loaded = false; self.msg = None; }
     fn go<T: Send + 'static>(&mut self, ctx: &egui::Context, srv: &str, tok: &str, work: impl FnOnce(Api) -> T + Send + 'static, wrap: impl FnOnce(T) -> M + Send + 'static) {
@@ -77,8 +80,14 @@ impl Docs {
                     ed.saving = false;
                     match r { Ok(n) => { ed.name = n; ed.dirty = false; ed.last_save = Instant::now(); ed.status = format!("Guardado · Documentos/{}.{}", ed.name, ed.fmt); } Err(e) => ed.status = format!("Error al guardar: {}", fmsg(&e)) }
                 },
+                M::Vers(Ok(v)) => { self.busy = false; if v.is_empty() { if let Some(ed) = self.ed.as_mut() { ed.status = "Aún no hay versiones anteriores".into(); } } else { self.vers = Some(v); } }
+                M::Vers(Err(e)) => { self.busy = false; if let Some(ed) = self.ed.as_mut() { ed.status = format!("{} (¿servidor 2.32 o superior?)", fmsg(&e)); } }
                 M::Done(r) => { self.busy = false; self.msg = Some(match r { Ok(t) => (true, t), Err(e) => (false, fmsg(&e)) }); self.loaded = self.ed.is_some(); }
             }
+        }
+        if self.dup_after && self.ed.as_ref().map_or(false, |e| !e.saving) {
+            self.dup_after = false; let id = self.ed.as_ref().unwrap().id.clone();
+            self.go(ctx, srv, tok, move |a| a.doc_duplicate(&id).map(|_| "Copia creada en tu lista de documentos".to_string()), M::Done);
         }
     }
     fn open(&mut self, ctx: &egui::Context, srv: &str, tok: &str, id: &str) { let id = id.to_string(); self.go(ctx, srv, tok, move |a| a.doc_get(&id), M::Opened); }
@@ -124,19 +133,22 @@ impl Docs {
                 if ui.button("Abrir").clicked() && !self.imp.trim().is_empty() { let p = self.imp.trim().to_string(); self.imp.clear(); self.go(ctx, srv, tok, move |a| a.doc_import(&p), M::Created); }
             });
         });
-        let list = self.list.clone(); let (mut open, mut del): (Option<String>, Option<String>) = (None, None);
+        let k = self.q.trim().to_lowercase(); let list: Vec<DocInfo> = self.list.iter().filter(|d| k.is_empty() || d.name.to_lowercase().contains(&k)).cloned().collect();
+        let (mut open, mut del, mut dup): (Option<String>, Option<String>, Option<String>) = (None, None, None);
         card(ui, &format!("Tus documentos ({})", list.len()), |ui| {
-            if list.is_empty() { ui.label("Aún no tienes documentos."); }
+            ui.add(egui::TextEdit::singleline(&mut self.q).hint_text("Buscar documento").desired_width(300.0));
+            if list.is_empty() { ui.label(if self.list.is_empty() { "Aún no tienes documentos." } else { "Sin resultados." }); }
             for d in &list {
                 ui.horizontal(|ui| {
                     ui.label(RichText::new(&d.name).strong().color(kind_color(&d.kind)));
                     ui.weak(format!("{} · .{} · {}", KINDS.iter().find(|k| k.0 == d.kind).map(|k| k.1).unwrap_or(""), d.fmt, ago(d.updated)));
-                    ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| { if ui.small_button("Eliminar").clicked() { del = Some(d.id.clone()); } if ui.small_button("Abrir").clicked() { open = Some(d.id.clone()); } });
+                    ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| { if ui.small_button("Eliminar").clicked() { del = Some(d.id.clone()); } if ui.small_button("Duplicar").clicked() { dup = Some(d.id.clone()); } if ui.small_button("Abrir").clicked() { open = Some(d.id.clone()); } });
                 });
             }
         });
         if let Some(id) = open { self.open(ctx, srv, tok, &id); }
         if let Some(id) = del { self.confirm_del = Some(id); }
+        if let Some(id) = dup { self.go(ctx, srv, tok, move |a| a.doc_duplicate(&id).map(|_| "Copia creada".to_string()), M::Done); }
         if let Some(id) = self.confirm_del.clone() {
             let mut close = false;
             egui::Window::new("Eliminar documento").collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
@@ -164,8 +176,20 @@ impl Docs {
                 if let Some(p) = rfd::FileDialog::new().set_file_name(format!("{}.{}", name, f)).save_file() { self.go(ctx, srv, tok, move |a| a.doc_export(&id, &f, &p).map(|_| format!("Guardado en {}", p.display())), M::Done); }
             }
             Some(Act::ExportServer(f)) => { let id = self.ed.as_ref().unwrap().id.clone(); self.go(ctx, srv, tok, move |a| a.doc_save_as(&id, &f).map(|p| format!("Copia guardada en {}", p)), M::Done); }
-            Some(Act::More) => {}
+            Some(Act::Versions) => { let id = self.ed.as_ref().unwrap().id.clone(); self.go(ctx, srv, tok, move |a| a.doc_versions(&id), M::Vers); }
+            Some(Act::Duplicate) => { if self.ed.as_ref().map_or(false, |e| e.dirty) { self.save(ctx, srv, tok); } self.dup_after = true; }
             None => if due { self.save(ctx, srv, tok); }
+        }
+        if let Some(v) = self.vers.clone() {
+            let (mut close, mut pick): (bool, Option<i64>) = (false, None);
+            egui::Window::new("Restaurar versión").collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
+                ui.weak("Se guarda tu versión actual en el historial y se vuelve a la elegida.");
+                for (ts, size) in &v { if ui.button(format!("{} · {} KB", ago(*ts), size / 1024 + 1)).clicked() { pick = Some(*ts); } }
+                if ui.button("Cerrar").clicked() { close = true; }
+            });
+            if let Some(ts) = pick { let id = self.ed.as_ref().unwrap().id.clone(); if let Some(e) = self.ed.as_mut() { e.dirty = false; } self.vers = None;
+                self.go(ctx, srv, tok, move |a| -> R<Value> { a.doc_restore(&id, ts)?; a.doc_get(&id) }, M::Opened); }
+            else if close { self.vers = None; }
         }
     }
 }
@@ -174,9 +198,9 @@ impl Editor {
     fn from_json(d: &Value) -> Editor {
         let kind = d["kind"].as_str().unwrap_or("text").to_string(); let c = &d["content"];
         let mut e = Editor { id: d["id"].as_str().unwrap_or("").into(), kind: kind.clone(), name: d["name"].as_str().unwrap_or("").into(), fmt: d["fmt"].as_str().unwrap_or("docx").into(), dirty: false, saving: false, last_save: Instant::now(),
-            status: "Listo · se guarda solo cada 30 s".into(), tab: 0, text: String::new(), zoom: 1.0, preview: true, complex: false, find: None, req: None,
+            status: "Listo · se guarda solo cada 30 s".into(), tab: 0, text: String::new(), zoom: 1.0, preview: true, complex: false, find: None,
             sh: Sheet { rows: vec![], styles: HashMap::new() }, a: (0, 0), e: (0, 0), fx: String::new(), fx_focus: false, undo: vec![], redo: vec![], dr: 20, dc: 8,
-            theme: "clasico".into(), slides: vec![], cur: 0, present: None };
+            theme: "clasico".into(), slides: vec![], cur: 0, present: None, sfind: None };
         match kind.as_str() {
             "sheet" => {
                 e.sh.rows = c["rows"].as_array().map(|a| a.iter().map(|r| r.as_array().map(|x| x.iter().map(|v| v.as_str().unwrap_or("").to_string()).collect()).unwrap_or_default()).collect()).unwrap_or_default();
@@ -227,6 +251,7 @@ impl Editor {
                         for f in &fmts { if ui.button(format!("{} (servidor)", f.to_uppercase())).clicked() { act = Some(Act::ExportServer(f.clone())); ui.close_menu(); } }
                     });
                     if ui.button("Guardar ahora").clicked() { act = Some(Act::Save); }
+                    ui.menu_button("Más", |ui| { if ui.button("Historial de versiones").clicked() { act = Some(Act::Versions); ui.close_menu(); } if ui.button("Duplicar documento").clicked() { act = Some(Act::Duplicate); ui.close_menu(); } });
                 });
             });
         });
@@ -268,7 +293,7 @@ impl Editor {
         if let Some((kind, m)) = action {
             let st = egui::text_edit::TextEditState::load(ctx, id);
             let (a, b) = st.as_ref().and_then(|s| s.cursor.char_range()).map(|r| { let (x, y) = (r.primary.index, r.secondary.index); (x.min(y), x.max(y)) }).unwrap_or((self.text.chars().count(), self.text.chars().count()));
-            let mut ch: Vec<char> = self.text.chars().collect(); let (a, b) = (a.min(ch.len()), b.min(ch.len())); let mut sel = (a, b);
+            let mut ch: Vec<char> = self.text.chars().collect(); let (a, b) = (a.min(ch.len()), b.min(ch.len())); #[allow(unused_assignments)] let mut sel = (a, b);
             match kind {
                 "wrap" => { let ml = m.chars().count(); let mc: Vec<char> = m.chars().collect(); let mut ins = ch[..a].to_vec(); ins.extend(&mc); ins.extend(&ch[a..b]); ins.extend(&mc); ins.extend(&ch[b..]); ch = ins; sel = (a + ml, b + ml); }
                 "line" => {
@@ -358,10 +383,10 @@ impl Editor {
                 ui.label("Relleno:");
                 for p in PALETTE { if ui.add(egui::Button::new("  ").fill(c32(p)).min_size(egui::vec2(18.0, 18.0))).clicked() { self.fmt_cells(move |s| s.bg = Some(p)); } }
                 ui.separator();
-                if ui.button("+ Fila").clicked() { self.snap(); let a = self.a.0; self.sh.rows.insert(a, vec![String::new(); w]); self.remap(move |r, c| Some((if r >= a { r + 1 } else { r }, c))); self.dr = (self.dr + 1).min(self.sh.rows.len()); self.mark(); }
-                if ui.button("+ Columna").clicked() { self.snap(); let a = self.a.1; for r in self.sh.rows.iter_mut() { r.insert(a, String::new()); } self.remap(move |r, c| Some((r, if c >= a { c + 1 } else { c }))); self.dc = (self.dc + 1).min(w + 1); self.mark(); }
-                if ui.button("− Fila").clicked() && self.sh.rows.len() > 1 { self.snap(); let a = self.a.0; self.sh.rows.remove(a); self.remap(move |r, c| if r == a { None } else { Some((if r > a { r - 1 } else { r }, c)) }); self.dr = self.dr.min(self.sh.rows.len()); self.select_cell(a, self.a.1, false); self.mark(); }
-                if ui.button("− Columna").clicked() && w > 1 { self.snap(); let a = self.a.1; for r in self.sh.rows.iter_mut() { r.remove(a); } self.remap(move |r, c| if c == a { None } else { Some((r, if c > a { c - 1 } else { c })) }); self.dc = self.dc.min(w - 1); self.select_cell(self.a.0, a, false); self.mark(); }
+                if ui.button("+ Fila").clicked() { self.snap(); let a = self.a.0; self.sh.rows.insert(a, vec![String::new(); w]); core::fix_rows(&mut self.sh.rows, &move |r, c| Some((if r >= a { r + 1 } else { r }, c))); self.remap(move |r, c| Some((if r >= a { r + 1 } else { r }, c))); self.dr = (self.dr + 1).min(self.sh.rows.len()); self.mark(); }
+                if ui.button("+ Columna").clicked() { self.snap(); let a = self.a.1; for r in self.sh.rows.iter_mut() { r.insert(a, String::new()); } core::fix_rows(&mut self.sh.rows, &move |r, c| Some((r, if c >= a { c + 1 } else { c }))); self.remap(move |r, c| Some((r, if c >= a { c + 1 } else { c }))); self.dc = (self.dc + 1).min(w + 1); self.mark(); }
+                if ui.button("− Fila").clicked() && self.sh.rows.len() > 1 { self.snap(); let a = self.a.0; self.sh.rows.remove(a); core::fix_rows(&mut self.sh.rows, &move |r, c| if r == a { None } else { Some((if r > a { r - 1 } else { r }, c)) }); self.remap(move |r, c| if r == a { None } else { Some((if r > a { r - 1 } else { r }, c)) }); self.dr = self.dr.min(self.sh.rows.len()); self.select_cell(a, self.a.1, false); self.mark(); }
+                if ui.button("− Columna").clicked() && w > 1 { self.snap(); let a = self.a.1; for r in self.sh.rows.iter_mut() { r.remove(a); } core::fix_rows(&mut self.sh.rows, &move |r, c| if c == a { None } else { Some((r, if c > a { c - 1 } else { c })) }); self.remap(move |r, c| if c == a { None } else { Some((r, if c > a { c - 1 } else { c })) }); self.dc = self.dc.min(w - 1); self.select_cell(self.a.0, a, false); self.mark(); }
                 if ui.button("Borrar").clicked() { self.snap(); let (r1, c1, r2, c2) = self.rng(); for r in r1..=r2 { for c in c1..=c2 { self.sh.rows[r][c].clear(); self.sh.styles.remove(&(r, c)); } } self.fx.clear(); self.mark(); }
                 if ui.button("Quitar formato").clicked() { self.snap(); let (r1, c1, r2, c2) = self.rng(); for r in r1..=r2 { for c in c1..=c2 { self.sh.styles.remove(&(r, c)); } } self.mark(); }
             }
@@ -374,8 +399,27 @@ impl Editor {
                 }
                 egui::ComboBox::from_id_salt("fnc").selected_text("ƒx Insertar función").show_ui(ui, |ui| { for f in FUNCS { if ui.selectable_label(false, f).clicked() { self.fx = format!("={}(", f); self.fx_focus = true; } } });
             }
-            _ => { if ui.button("Ordenar A→Z").clicked() { self.sort(1); } if ui.button("Ordenar Z→A").clicked() { self.sort(-1); } }
+            _ => {
+                if ui.button("Ordenar A→Z").clicked() { self.sort(1); } if ui.button("Ordenar Z→A").clicked() { self.sort(-1); }
+                ui.separator();
+                if ui.button("↓ Rellenar abajo").on_hover_text("Copia la primera fila del rango; las fórmulas ajustan sus referencias").clicked() { let (r1, c1, r2, c2) = self.rng(); if r2 > r1 { self.snap(); core::fill(&mut self.sh.rows, r1, c1, r2, c2, true); self.mark(); } else { self.status = "Selecciona un rango de varias filas".into(); } }
+                if ui.button("→ Rellenar derecha").clicked() { let (r1, c1, r2, c2) = self.rng(); if c2 > c1 { self.snap(); core::fill(&mut self.sh.rows, r1, c1, r2, c2, false); self.mark(); } else { self.status = "Selecciona un rango de varias columnas".into(); } }
+                if ui.button("Serie ↓").on_hover_text("Serie numérica con el paso de las dos primeras celdas").clicked() { let (r1, c1, r2, c2) = self.rng(); if r2 > r1 { self.snap(); core::series(&mut self.sh.rows, r1, c1, r2, c2); self.mark(); } else { self.status = "Selecciona un rango de varias filas".into(); } }
+                if ui.button("Buscar…").clicked() { self.sfind = Some((String::new(), String::new(), String::new())); }
+            }
         });
+        if let Some((mut q, mut rp, mut info)) = self.sfind.take() {
+            let (mut keep, mut next, mut repl) = (true, false, false);
+            egui::Window::new("Buscar en la hoja").collapsible(false).resizable(false).show(ctx, |ui| {
+                ui.add(egui::TextEdit::singleline(&mut q).hint_text("Buscar"));
+                ui.add(egui::TextEdit::singleline(&mut rp).hint_text("Reemplazar por (opcional)"));
+                ui.horizontal(|ui| { if ui.button("Siguiente").clicked() { next = true; } if ui.button("Reemplazar todo").clicked() { repl = true; } if ui.button("Cerrar").clicked() { keep = false; } });
+                if !info.is_empty() { ui.weak(info.clone()); }
+            });
+            if next { match core::find(&self.sh.rows, &q, self.a) { Some((r, c)) => { info.clear(); self.select_cell(r, c, false); } None => info = "No se encontró".into() } }
+            if repl { self.snap(); let n = core::replace_all(&mut self.sh.rows, &q, &rp); if n == 0 { self.undo.pop(); info = "No se encontró".into(); } else { info = format!("{} celdas cambiadas", n); let (r, c) = self.a; self.fx = self.sh.rows[r][c].clone(); self.mark(); } }
+            if keep { self.sfind = Some((q, rp, info)); }
+        }
         // barra de fórmulas
         let mut commit_move: Option<(i32, i32)> = None;
         ui.horizontal(|ui| {
@@ -430,7 +474,7 @@ impl Editor {
                             let sel = r >= r1 && r <= r2 && c >= c1 && c <= c2; let active = (r, c) == self.a;
                             let fill = if let Some(b) = s.bg { c32(b) } else if sel { col.gamma_multiply(0.25) } else { ui.visuals().extreme_bg_color };
                             let al = s.a.unwrap_or(if v.is_num() { 'r' } else { 'l' });
-                            let btn = egui::Button::new(rt).fill(fill).stroke(if active { egui::Stroke::new(2.0, col) } else { egui::Stroke::new(0.5, Color32::from_gray(110)) }).rounding(0.0).min_size(egui::vec2(cw, rh));
+                            let btn = egui::Button::new(rt).fill(fill).stroke(if active { egui::Stroke::new(2.0_f32, col) } else { egui::Stroke::new(0.5_f32, Color32::from_gray(110)) }).rounding(0.0).min_size(egui::vec2(cw, rh));
                             let resp = ui.add_sized([cw, rh], btn);
                             let _ = al;
                             if resp.clicked() { click = Some((r, c)); } if resp.double_clicked() { dbl = true; }
@@ -462,7 +506,7 @@ impl Editor {
                 egui::ComboBox::from_id_salt("curlay").selected_text(format!("Disposición: {}", st.layouts.iter().find(|l| l.key == cl).map(|l| l.name.as_str()).unwrap_or(""))).show_ui(ui, |ui| { for l in &st.layouts { if ui.selectable_label(cl == l.key, &l.name).clicked() { self.slides[self.cur].layout = l.key.clone(); self.mark(); } } });
                 if ui.button("▶ Presentar").clicked() { self.present = Some(0); } if ui.button("▶ Desde esta").clicked() { self.present = Some(self.cur); }
             }
-            _ => { for t in &st.themes { let b = egui::Button::new(RichText::new(format!("Aa  {}", t.name)).color(hex(&t.title))).fill(hex(&t.bg)).stroke(egui::Stroke::new(if t.id == self.theme { 2.5 } else { 1.0 }, hex(&t.accent))); if ui.add(b).clicked() { self.theme = t.id.clone(); self.mark(); } } }
+            _ => { for t in &st.themes { let b = egui::Button::new(RichText::new(format!("Aa  {}", t.name)).color(hex(&t.title))).fill(hex(&t.bg)).stroke(egui::Stroke::new(if t.id == self.theme { 2.5_f32 } else { 1.0_f32 }, hex(&t.accent))); if ui.add(b).clicked() { self.theme = t.id.clone(); self.mark(); } } }
         });
         let layouts = st.layouts.clone();
         ui.horizontal_top(|ui| {
@@ -472,7 +516,7 @@ impl Editor {
                     for i in 0..self.slides.len() {
                         let (rect, resp) = ui.allocate_exact_size(egui::vec2(156.0, 156.0 * 15.75 / 28.0), egui::Sense::click());
                         paint_slide(&ui.painter_at(rect), rect, &self.slides[i], &th, &layouts);
-                        if i == self.cur { ui.painter().rect_stroke(rect, 0.0, egui::Stroke::new(2.5, col)); }
+                        if i == self.cur { ui.painter().rect_stroke(rect, 0.0, egui::Stroke::new(2.5_f32, col)); }
                         if resp.clicked() { self.cur = i; } ui.add_space(4.0);
                     }
                 });
@@ -543,7 +587,7 @@ fn render_markup(ui: &mut egui::Ui, text: &str, zoom: f32) {
         if l.is_empty() && pre.is_empty() { ui.add_space(size * 0.8); continue }
         let base = if strong { Color32::from_rgb(0x1F, 0x37, 0x63) } else { Color32::from_gray(0x33) };
         let mut job = LayoutJob::default(); job.wrap.max_width = ui.available_width(); job.halign = al;
-        let fmt = |b: bool, i: bool, u: bool, s: bool| TextFormat { font_id: FontId::proportional(size), color: if b || strong { if strong { base } else { Color32::BLACK } } else { base }, italics: i || it, underline: if u { egui::Stroke::new(1.0, base) } else { egui::Stroke::NONE }, strikethrough: if s { egui::Stroke::new(1.0, base) } else { egui::Stroke::NONE }, ..Default::default() };
+        let fmt = |b: bool, i: bool, u: bool, s: bool| TextFormat { font_id: FontId::proportional(size), color: if b || strong { if strong { base } else { Color32::BLACK } } else { base }, italics: i || it, underline: if u { egui::Stroke::new(1.0_f32, base) } else { egui::Stroke::NONE }, strikethrough: if s { egui::Stroke::new(1.0_f32, base) } else { egui::Stroke::NONE }, ..Default::default() };
         if !pre.is_empty() { job.append(&pre, 0.0, fmt(false, false, false, false)); }
         let c: Vec<char> = l.chars().collect(); let (mut b, mut i, mut u, mut s) = (false, false, false, false); let mut buf = String::new(); let mut k = 0;
         let at = |k: usize, m: &str| m.chars().enumerate().all(|(j, ch)| c.get(k + j) == Some(&ch));

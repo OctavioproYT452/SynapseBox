@@ -13,8 +13,8 @@ fn msg_of(e: &api::Fail, new: bool) -> String {
     match e { api::Fail::Auth => "La sesión ha caducado: vuelve a iniciar sesión.".into(), _ if new && api::old_server(e) => "Tu servidor es antiguo: esta función necesita SynapseBox 2.29 o superior.".into(), _ => e.to_string() }
 }
 /// Convierte una función en el tipo que usan las filas y los diálogos.
-fn cb(f: impl Fn() + 'static) -> Box<dyn Fn()> { Box::new(f) }
-fn modal(win: &gtk::ApplicationWindow, title: &str) -> (gtk::Window, gtk::Box) {
+pub(super) fn cb(f: impl Fn() + 'static) -> Box<dyn Fn()> { Box::new(f) }
+pub(super) fn modal(win: &gtk::ApplicationWindow, title: &str) -> (gtk::Window, gtk::Box) {
     let w = gtk::Window::builder().transient_for(win).modal(true).title(title).default_width(460).build();
     let b = vbox(8); b.set_margin_top(16); b.set_margin_bottom(16); b.set_margin_start(16); b.set_margin_end(16);
     w.set_child(Some(&b)); (w, b)
@@ -22,7 +22,7 @@ fn modal(win: &gtk::ApplicationWindow, title: &str) -> (gtk::Window, gtk::Box) {
 fn field(b: &gtk::Box, label: &str, val: &str, secret: bool) -> gtk::Entry {
     b.append(&dim(label)); let e = gtk::Entry::builder().text(val).build(); if secret { e.set_visibility(false); } b.append(&e); e
 }
-fn buttons(b: &gtk::Box, items: Vec<(&str, &str, Box<dyn Fn()>)>) {
+pub(super) fn buttons(b: &gtk::Box, items: Vec<(&str, &str, Box<dyn Fn()>)>) {
     let r = hbox(8); r.set_halign(gtk::Align::End); r.set_margin_top(6);
     for (t, style, f) in items { let x = btn(t, style); x.connect_clicked(move |_| f()); r.append(&x); }
     b.append(&r);

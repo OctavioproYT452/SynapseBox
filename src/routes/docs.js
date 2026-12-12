@@ -160,7 +160,19 @@ function soffice(input, fmt, kind, infilter) {
     } finally { await fsp.rm(work, { recursive: true, force: true }); }
   });
 }
+// Caché de conversiones (2.32.0): el mismo contenido en el mismo formato no se vuelve a convertir con LibreOffice (exportar de nuevo, o el archivo que ya se generó al autoguardar).
+const RC = new Map(), RP = new Map(), RC_MAX = 40 * 1048576; let rcSize = 0;
 async function render(d, fmt) {
+  const k = crypto.createHash("sha1").update(JSON.stringify([d.kind, fmt, d.name, d.content])).digest("hex");
+  const hit = RC.get(k); if (hit) { RC.delete(k); RC.set(k, hit); return hit; }
+  if (RP.has(k)) return RP.get(k); // dos peticiones idénticas a la vez comparten una sola conversión
+  const p = renderRaw(d, fmt).then(buf => {
+    if (buf.length < RC_MAX / 2) { RC.set(k, buf); rcSize += buf.length; while (rcSize > RC_MAX) { const [ok, ov] = RC.entries().next().value; RC.delete(ok); rcSize -= ov.length; } }
+    return buf;
+  }).finally(() => RP.delete(k));
+  RP.set(k, p); return p;
+}
+async function renderRaw(d, fmt) {
   const s = source(d), work = path.join(TMP, "docs-in-" + crypto.randomBytes(6).toString("hex"));
   await fsp.mkdir(work, { recursive: true });
   try {
@@ -184,7 +196,7 @@ const idOk = id => /^[a-f0-9]{16}$/.test(String(id));
 const metaFile = (u, id) => { if (!idOk(id)) throw Error("Documento no válido"); return path.join(dirs(u).meta, id + ".json"); };
 async function load(u, id) { try { return JSON.parse(await fsp.readFile(metaFile(u, id), "utf8")); } catch { throw Object.assign(Error("Documento no encontrado"), { status: 404 }); } }
 const outFile = (u, d) => path.join(dirs(u).dir, d.name + "." + d.fmt);
-async function save(u, d) { await put(u, metaFile(u, d.id), Buffer.from(JSON.stringify(d))); }
+async function save(u, d) { await put(u, metaFile(u, d.id), Buffer.from(JSON.stringify(d))); LC.get(u.id)?.m.set(d.id, brief(d)); }
 
 // Generación del archivo real en Documentos/: agrupa los guardados seguidos (el último gana) y solo hace una conversión a la vez por documento
 const pend = new Map();
@@ -196,12 +208,28 @@ function schedule(u, id) {
   }, 1500) };
   pend.set(k, e);
 }
+// ---- Historial de versiones (2.32.0): una copia del contenido anterior como mucho cada 10 min, las 20 últimas ----
+const VMAX = 20, VGAP = 600000, tsOk = t => /^\d{10,15}$/.test(String(t));
+const vdir = (u, id) => { if (!idOk(id)) throw Error("Documento no válido"); return path.join(dirs(u).meta, "versions", id); };
+const vlist = async (u, id) => (await fsp.readdir(vdir(u, id)).catch(() => [])).filter(n => /^\d+\.json$/.test(n)).map(n => +n.slice(0, -5)).sort((a, b) => b - a);
+async function snapshot(u, d, force) {
+  const ts = await vlist(u, d.id); if (!force && ts.length && now() - ts[0] < VGAP) return;
+  let t = now(); if (ts.length && t <= ts[0]) t = ts[0] + 1;
+  await put(u, path.join(vdir(u, d.id), t + ".json"), Buffer.from(JSON.stringify({ name: d.name, content: d.content, saved: d.updated })));
+  for (const old of (await vlist(u, d.id)).slice(VMAX)) await drop(u, path.join(vdir(u, d.id), old + ".json"));
+}
 const brief = d => ({ id: d.id, name: d.name, kind: d.kind, fmt: d.fmt, updated: d.updated, created: d.created });
 const unique = async (u, name, fmt) => { let n = name, i = 2; const taken = new Set((await list(u)).map(d => d.name)); while (taken.has(n)) n = name + " (" + i++ + ")"; return n; };
+// Lista de documentos en memoria (2.32.0): no se leen todos los JSON (pueden pesar MB) en cada consulta; se refresca sola cada minuto por si algo cambió desde fuera (WebDAV)
+const LC = new Map();
 async function list(u) {
-  const out = [];
-  for (const n of await fsp.readdir(dirs(u).meta).catch(() => [])) if (/^[a-f0-9]{16}\.json$/.test(n)) { try { const d = JSON.parse(await fsp.readFile(path.join(dirs(u).meta, n), "utf8")); out.push(brief(d)); } catch { } }
-  return out.sort((a, b) => b.updated - a.updated);
+  let c = LC.get(u.id);
+  if (!c || Date.now() - c.at > 60000) {
+    const m = new Map();
+    for (const n of await fsp.readdir(dirs(u).meta).catch(() => [])) if (/^[a-f0-9]{16}\.json$/.test(n)) { try { const d = JSON.parse(await fsp.readFile(path.join(dirs(u).meta, n), "utf8")); m.set(d.id, brief(d)); } catch { } }
+    c = { at: Date.now(), m }; LC.set(u.id, c);
+  }
+  return [...c.m.values()].sort((a, b) => b.updated - a.updated);
 }
 const ready = (req, res, next) => lo.ready() ? next() : res.status(501).json({ error: "LibreOffice no está instalado en el servidor" });
 const empty = k => k === "sheet" ? { rows: Array.from({ length: 60 }, () => Array(26).fill("")), styles: {} } : k === "slides" ? { theme: "clasico", slides: [{ layout: "title", title: "Título de la presentación", body: "Subtítulo" }, { layout: "content", title: "Título de la diapositiva", body: "Primer punto\nSegundo punto" }] } : { html: "<p><br></p>" };
@@ -212,7 +240,10 @@ router.get("/api/office/status", need, wrap(async (req, res) => {
   await lo.find();
   res.json({ available: lo.ready(), formats: Object.fromEntries(Object.entries(KINDS).map(([k, v]) => [k, Object.keys(v).filter(f => !f.startsWith("fo"))])), defaults: DEF, folder: DIR, themes: THEMES, layouts: LAYOUTS });
 }));
-router.get("/api/office/docs", need, ready, wrap(async (req, res) => res.json({ docs: await list(req.user) })));
+router.get("/api/office/docs", need, ready, wrap(async (req, res) => { // ?q= busca por nombre, ?kind= filtra por tipo
+  const q = String(req.query.q || "").toLowerCase().trim(), kind = String(req.query.kind || "");
+  res.json({ docs: (await list(req.user)).filter(d => (!q || d.name.toLowerCase().includes(q)) && (!kind || d.kind === kind)) });
+}));
 router.post("/api/office/docs", need, ready, wrap(async (req, res) => {
   const kind = KINDS[req.body.kind] ? req.body.kind : "text", fmt = KINDS[kind][req.body.fmt] ? req.body.fmt : DEF[kind];
   const id = crypto.randomBytes(8).toString("hex"), d = { id, kind, fmt, name: await unique(req.user, fname(req.body.name), fmt), content: empty(kind), created: now(), updated: now() };
@@ -221,7 +252,7 @@ router.post("/api/office/docs", need, ready, wrap(async (req, res) => {
 router.get("/api/office/docs/:id", need, ready, wrap(async (req, res) => res.json({ doc: await load(req.user, req.params.id) })));
 router.put("/api/office/docs/:id", need, ready, wrap(async (req, res) => { // autoguardado
   const d = await load(req.user, req.params.id);
-  if (req.body.content !== undefined) { okContent(d.kind, req.body.content); d.content = req.body.content; }
+  if (req.body.content !== undefined) { okContent(d.kind, req.body.content); if (JSON.stringify(req.body.content) !== JSON.stringify(d.content)) await snapshot(req.user, d); d.content = req.body.content; }
   const oldOut = outFile(req.user, d);
   if (req.body.name !== undefined) { const n = fname(req.body.name); if (n !== d.name) { if ((await list(req.user)).some(o => o.id !== d.id && o.name === n)) throw Error("Ya existe un documento con ese nombre"); d.name = n; } }
   if (req.body.fmt !== undefined && KINDS[d.kind][req.body.fmt]) d.fmt = req.body.fmt;
@@ -231,7 +262,27 @@ router.put("/api/office/docs/:id", need, ready, wrap(async (req, res) => { // au
 }));
 router.delete("/api/office/docs/:id", need, ready, wrap(async (req, res) => {
   const d = await load(req.user, req.params.id); clearTimeout(pend.get(req.user.id + ":" + d.id)?.t); pend.delete(req.user.id + ":" + d.id);
-  await drop(req.user, outFile(req.user, d)); await drop(req.user, metaFile(req.user, d.id)); res.json({ ok: true });
+  await drop(req.user, outFile(req.user, d)); await drop(req.user, metaFile(req.user, d.id)); LC.get(req.user.id)?.m.delete(d.id);
+  for (const t of await vlist(req.user, d.id)) await drop(req.user, path.join(vdir(req.user, d.id), t + ".json")); await fsp.rmdir(vdir(req.user, d.id)).catch(() => { });
+  res.json({ ok: true });
+}));
+// Duplicar, historial de versiones y restaurar (2.32.0)
+router.post("/api/office/docs/:id/duplicate", need, ready, wrap(async (req, res) => {
+  const o = await load(req.user, req.params.id), id = crypto.randomBytes(8).toString("hex");
+  const d = { id, kind: o.kind, fmt: o.fmt, name: await unique(req.user, fname(o.name + " (copia)"), o.fmt), content: o.content, created: now(), updated: now() };
+  await save(req.user, d); schedule(req.user, id); res.json({ ok: true, doc: brief(d) });
+}));
+router.get("/api/office/docs/:id/versions", need, ready, wrap(async (req, res) => {
+  await load(req.user, req.params.id); const out = [];
+  for (const t of await vlist(req.user, req.params.id)) out.push({ ts: t, size: (await fsp.stat(path.join(vdir(req.user, req.params.id), t + ".json")).catch(() => ({ size: 0 }))).size });
+  res.json({ versions: out });
+}));
+const vload = async (u, id, t) => { if (!tsOk(t)) throw Error("Versión no válida"); try { return JSON.parse(await fsp.readFile(path.join(vdir(u, id), t + ".json"), "utf8")); } catch { throw Object.assign(Error("Versión no encontrada"), { status: 404 }); } };
+router.get("/api/office/docs/:id/versions/:ts", need, ready, wrap(async (req, res) => { await load(req.user, req.params.id); res.json({ version: await vload(req.user, req.params.id, req.params.ts) }); }));
+router.post("/api/office/docs/:id/versions/:ts/restore", need, ready, wrap(async (req, res) => {
+  const d = await load(req.user, req.params.id), v = await vload(req.user, req.params.id, req.params.ts);
+  okContent(d.kind, v.content); await snapshot(req.user, d, true); // lo actual no se pierde: pasa a ser una versión más
+  d.content = v.content; d.updated = now(); await save(req.user, d); schedule(req.user, d.id); res.json({ ok: true, doc: d });
 }));
 // Descarga el documento en cualquier formato disponible para su tipo
 router.get("/api/office/docs/:id/export", need, ready, wrap(async (req, res) => {
@@ -287,4 +338,4 @@ function parseCsv(t) { // CSV con comillas → filas
 
 if (!process.env.SB_TEST) lo.find().catch(() => { }); // detecta LibreOffice al arrancar para saber si se muestra la opción
 module.exports = router;
-module.exports._t = { THEMES, LAYOUTS, render, sheetFile, slidesFile, htmlFile, formula, parseCsv, soffice }; // para pruebas
+module.exports._t = { vlist, snapshot,  THEMES, LAYOUTS, render, sheetFile, slidesFile, htmlFile, formula, parseCsv, soffice }; // para pruebas

@@ -1,8 +1,6 @@
-# Versión 2.31.0
+# Versión 2.32.0
 
-- **Editor de documentos rediseñado al estilo Office:** cinta de opciones con pestañas, barra de estado y un color propio para cada tipo (azul texto, verde hoja, naranja presentación).
-- **Texto (Word):** página A4 sobre fondo gris, fuente y tamaño en pt, estilos de título, subíndices, resaltado, tablas, imágenes, saltos de página, símbolos, zoom y contador de palabras.
-- **Hoja de cálculo (Excel):** cuadrícula fluida con una sola celda editable a la vez (ya no hay un campo por celda), cabeceras de filas y columnas, barra de fórmulas, selección de rangos, copiar y pegar con tabuladores, deshacer y rehacer, negrita, cursiva, subrayado, alineación, color de fuente y relleno, Autosuma, insertar y borrar filas y columnas, ordenar y estadísticas de la selección. 60 filas × 26 columnas.
-- **Presentación (PowerPoint):** miniaturas, edición directa sobre la diapositiva, **10 diseños predeterminados**, 4 disposiciones (portada, contenido, dos columnas y sección) y modo presentación a pantalla completa. Los diseños y los estilos de celda se aplican también al exportar con LibreOffice.
-- **API:** `GET /api/office/status` devuelve ahora `themes` y `layouts`; las hojas guardan `styles` por celda (se siguen leyendo las antiguas con `bold`) y las presentaciones `theme` y, por diapositiva, `layout`, `title`, `body` y `body2`.
-- **README:** descripción actualizada del editor.
+- **Historial de versiones de los documentos:** el editor guarda una copia del contenido anterior (como mucho una cada 10 minutos, las 20 últimas) y se puede **ver y restaurar** cualquiera. Al restaurar, lo que había no se pierde: pasa a ser otra versión.
+- **Duplicar documento** y **búsqueda por nombre / filtro por tipo** en la lista (`?q=` y `?kind=`).
+- **Optimización:** la lista de documentos se guarda en memoria (antes se leían todos los JSON, que pueden pesar varios MB, en cada consulta, al renombrar o al crear uno) y las **conversiones de LibreOffice se guardan en caché**: exportar otra vez el mismo contenido, o descargar justo después de que se generara el archivo al autoguardar, es instantáneo; dos peticiones iguales a la vez comparten una sola conversión.
+- **API:** nivel 7, funcionalidad `doc-versions`. Detalles en el README.

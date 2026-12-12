@@ -60,17 +60,18 @@ abstract class ToolActivity(private val heading: String, private val sub: String
     protected fun shareText(text: String) { startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), "Compartir")) }
     protected fun empty(t: String) { label(box, t, 14f, alpha = .7f, top = 16) }
 
-    protected fun row(icon: Int, title: String, sub: String, tint: Int? = null, onTap: () -> Unit = {}) {
+    protected fun row(icon: Int, title: String, sub: String, tint: Int? = null, onLong: (() -> Unit)? = null, into: LinearLayout? = null, onTap: () -> Unit = {}) {
         val r = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(px(8), px(12), px(8), px(12))
             val tv = TypedValue(); theme.resolveAttribute(android.R.attr.selectableItemBackground, tv, true); setBackgroundResource(tv.resourceId)
             isClickable = true; setOnClickListener { onTap() }
+            if (onLong != null) setOnLongClickListener { onLong(); true }
         }
         r.addView(ImageView(this).apply { setImageResource(icon); setColorFilter(tint ?: Look.text(context)); layoutParams = LinearLayout.LayoutParams(px(26), px(26)).apply { marginEnd = px(14) } })
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; layoutParams = LinearLayout.LayoutParams(0, -2, 1f) }
         col.addView(TextView(this).apply { text = title; textSize = 15f; maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.MIDDLE })
         col.addView(TextView(this).apply { text = sub; textSize = 12f; alpha = .65f; maxLines = 3; ellipsize = android.text.TextUtils.TruncateAt.END })
-        r.addView(col); box.addView(r)
+        r.addView(col); (into ?: box).addView(r)
     }
     protected fun field(parent: LinearLayout, hint: String, value: String = "", type: Int = InputType.TYPE_CLASS_TEXT) = input(parent, hint, type, value)
     protected fun num(s: CharSequence?) = s?.toString()?.trim()?.toIntOrNull() ?: 0

@@ -69,6 +69,11 @@ sbox sessions ; sbox passwd ; sbox trash ; sbox search informe ; sbox update ins
 
 `sbox help` muestra todas las órdenes. Autocompletado en PowerShell: `sbox completion | Out-String | Invoke-Expression` (añádelo a tu `$PROFILE`).
 
+## Novedades 1.7.0
+- Hojas: las fórmulas se reajustan solas al insertar o borrar filas y columnas (las celdas borradas dan #REF!).
+- Hojas: Rellenar abajo / derecha (ajusta referencias relativas y respeta `$`), Serie numérica y Buscar / Reemplazar todo.
+- Documentos: buscador en la lista, Duplicar, y en el editor Historial de versiones (restaurar) y Duplicar. Las versiones y duplicar necesitan servidor 2.32.0.
+
 ## Novedades 1.6.0
 
 Paridad con la app de Android 1.10.0. Nueva página **Herramientas** (y cuatro mosaicos en Inicio) con:
