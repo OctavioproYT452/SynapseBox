@@ -22,6 +22,9 @@ Necesita un servidor SynapseBox **2.24.1 o superior** (trae la API de sincroniza
 - **Acceso a todos los archivos:** Android 11+ → permiso «Acceso a todos los archivos»; Android 7–10 → permiso de almacenamiento. Sin él no se puede sincronizar una carpeta elegida libremente.
 - **Seguridad:** el token se guarda cifrado con el Android Keystore (AES-GCM); admite 2FA; avisa si usas `http://`.
 
+## Novedades 1.15.1
+- Cristal líquido rediseñado: el fondo animado ahora también aparece en Inicio y detrás de la barra inferior (antes quedaba negro), con colores más vivos aunque uses AMOLED; tarjetas con menos gris, brillo más sutil y borde más fino; iconos de los mosaicos en degradado translúcido; barra inferior de cristal.
+
 ## Novedades 1.15.0
 - **Cristal líquido (opcional, desactivado por defecto):** Apariencia → «Cristal líquido». Fondo animado con tu color de acento, tarjetas, botones y barra inferior de cristal translúcido con reflejo, entrada suave de tarjetas y rebote al pulsar. Las animaciones se pueden apagar aparte para ahorrar batería.
 - **Widgets** (mantén pulsada la pantalla de inicio → Widgets → SynapseBox):

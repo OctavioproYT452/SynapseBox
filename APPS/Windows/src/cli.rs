@@ -596,13 +596,18 @@ fn service(args: &[String]) {
 fn update_cmd(args: &[String]) {
     match args.first().map(|s| s.as_str()) {
         None | Some("check") => match update::check() {
-            Ok(c) if c.newer => println!("Hay una versión nueva: {} (tienes la {}). Instálala con: sbox update install", c.release.version, c.installed),
+            Ok(c) if c.newer => println!("Hay una versión nueva: {} (tienes la {}). Instálala con: sbox update install (o compílala con: sbox update compile)", c.release.version, c.installed),
             Ok(c) => println!("Tienes la última versión ({}).", c.installed),
             Err(e) => die(&format!("no se pudo comprobar: {}", e)),
         },
         Some("install") => match update::check() {
             Ok(c) if c.newer => match update::install(&c.release, &mut |l| println!("{}", l)) { Ok(()) => println!("Actualizado a la versión {}. Cierra y vuelve a abrir SynapseBox para usarla.", c.release.version), Err(e) => die(&e.to_string()) },
             Ok(c) => println!("Ya tienes la última versión ({}).", c.installed),
+            Err(e) => die(&format!("no se pudo comprobar: {}", e)),
+        },
+        Some("compile") => match update::check_source() { // descarga el código de APPS/Windows y lo compila en este PC (necesita Rust)
+            Ok(c) if c.newer || args.iter().any(|a| a == "--force") => match update::install_source(&c.release, &mut |l| println!("{}", l)) { Ok(()) => println!("Compilado e instalado: versión {}. Cierra y vuelve a abrir SynapseBox para usarla.", c.release.version), Err(e) => die(&e.to_string()) },
+            Ok(c) => println!("Ya tienes la última versión ({}). Usa --force para recompilar igualmente.", c.installed),
             Err(e) => die(&format!("no se pudo comprobar: {}", e)),
         },
         Some("auto") => { let v = args.get(1).unwrap_or_else(|| die("uso: sbox update auto on|off")); set_key("update-auto", v); println!("Aviso de actualizaciones: {}", v); }

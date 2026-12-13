@@ -194,7 +194,8 @@ fun Context.tileRow(parent: LinearLayout, vararg specs: Triple<Int, String, () -
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(px(16), px(16), px(16), px(16)) }
         col.addView(ImageView(this).apply {
             setImageResource(icon); setColorFilter(0xFFFFFFFF.toInt()); setPadding(px(10), px(10), px(10), px(10))
-            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Look.primary(context)) }
+            background = if (Glass.on) { val (g1, g2) = Look.colors(context); GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(Glass.a(g1, 0xE6), Glass.a(g2, 0xE6))).apply { shape = GradientDrawable.OVAL; setStroke(px(1), Glass.a(0xFFFFFFFF.toInt(), 0x66)) } }
+                else GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Look.primary(context)) }
             layoutParams = LinearLayout.LayoutParams(px(44), px(44))
         })
         col.addView(TextView(this).apply { text = title; textSize = 14f; setTypeface(typeface, Typeface.BOLD); layoutParams = lp(px(10)) })

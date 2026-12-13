@@ -607,12 +607,14 @@ impl Gui {
             if ui.checkbox(&mut auto, "Avisarme cuando haya una versión nueva").changed() { edit(|x| x.update_auto = auto); self.reload(); }
             ui.add_space(4.0);
             if ui.add_enabled(!self.checking && !self.installing, egui::Button::new("Buscar actualizaciones")).clicked() { self.start_check(ctx); }
+            if ui.add_enabled(!self.checking && !self.installing, egui::Button::new("Buscar y compilar desde el código")).on_hover_text("Descarga el código de APPS/Windows y lo compila en este PC (necesita Rust instalado)").clicked() { self.start_check_src(ctx); }
             if self.checking { ui.horizontal(|ui| { ui.spinner(); ui.label("Buscando…"); }); }
             let chk: Option<Result<(String, String, bool), String>> = self.check.as_ref().map(|r| r.as_ref().map(|c| (c.release.version.clone(), c.installed.clone(), c.newer)).map_err(|e| e.clone()));
             match chk {
                 Some(Ok((v, inst, true))) => {
                     note(ui, "warn", &format!("Hay una versión nueva: {} (tienes la {})", v, inst));
-                    if !self.installed_ok && ui.add_enabled(!self.installing, egui::Button::new("Descargar e instalar")).clicked() { self.start_install(ctx); }
+                    let from_src = self.check.as_ref().map_or(false, |r| r.as_ref().map_or(false, |c| !c.release.files.is_empty()));
+                    if !self.installed_ok && ui.add_enabled(!self.installing, egui::Button::new(if from_src { "Descargar y compilar" } else { "Descargar e instalar" })).clicked() { self.start_install(ctx); }
                 }
                 Some(Ok((_, inst, false))) => note(ui, "ok", &format!("Tienes la última versión ({})", inst)),
                 Some(Err(e)) => note(ui, "err", &e),
@@ -623,9 +625,10 @@ impl Gui {
                 self.stop.store(true, Ordering::Relaxed); std::process::exit(0);
             }
         });
-        if !self.upd_log.is_empty() { card(ui, "Registro", |ui| { for l in &self.upd_log { ui.label(RichText::new(l).monospace().size(12.0)); } }); }
-        ui.weak(format!("Origen: {}", update::FOLDER_PAGE));
+        if !self.upd_log.is_empty() { card(ui, "Registro", |ui| { let n = self.upd_log.len(); for l in &self.upd_log[n.saturating_sub(40)..] { ui.label(RichText::new(l).monospace().size(12.0)); } }); }
+        ui.weak(format!("Origen: {}  ·  Código: {}", update::FOLDER_PAGE, update::SRC_PAGE));
     }
+    fn start_check_src(&mut self, ctx: &egui::Context) { self.checking = true; self.check = None; self.spawn(ctx, update::check_source, Msg::Check); }
     fn start_check(&mut self, ctx: &egui::Context) { self.checking = true; self.check = None; self.spawn(ctx, update::check, Msg::Check); }
     fn start_install(&mut self, ctx: &egui::Context) {
         let Some(Ok(c)) = &self.check else { return };
@@ -633,7 +636,7 @@ impl Gui {
         let (tx, cx) = (self.tx.clone(), ctx.clone());
         std::thread::spawn(move || {
             let (tx2, cx2) = (tx.clone(), cx.clone());
-            let r = update::install(&rel, &mut |l| { let _ = tx2.send(Msg::UpdLog(l.to_string())); cx2.request_repaint(); });
+            let r = (if rel.files.is_empty() { update::install } else { update::install_source })(&rel, &mut |l| { let _ = tx2.send(Msg::UpdLog(l.to_string())); cx2.request_repaint(); });
             let _ = tx.send(Msg::UpdDone(r)); cx.request_repaint();
         });
     }

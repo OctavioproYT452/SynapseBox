@@ -101,6 +101,7 @@ class HomeActivity : SecureActivity() {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(if (Look.black(context)) 0xFF000000.toInt() else themeColor(com.google.android.material.R.attr.colorSurface, 0xFF121212.toInt()))
             addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f)); addView(nav, LinearLayout.LayoutParams(-1, -2))
+            if (Glass.on) background = AuroraDrawable(context) // cristal líquido: el fondo animado también va detrás de la barra inferior
         }
         androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(root) { v, ins ->
             val b = ins.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars() or androidx.core.view.WindowInsetsCompat.Type.displayCutout())

@@ -63,7 +63,7 @@ class BottomNav(ctx: Context, items: List<Pair<Int, String>>, private val onSele
         path.reset(); path.addRoundRect(RectF(0f, over, w, height.toFloat()), floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f), Path.Direction.CW)
         notch.reset(); notch.addCircle(cx, bubbleY, br + 7 * d, Path.Direction.CW)
         path.op(notch, Path.Op.DIFFERENCE)
-        if (Glass.on) { barPaint.color = Glass.a(barPaint.color, 0xB8); hi.color = Glass.a(0xFFFFFFFF.toInt(), 0x55) }
+        if (Glass.on) { barPaint.color = Glass.a(0xFFFFFFFF.toInt(), if (Look.nightFor(context)) 0x1A else 0x99); hi.color = Glass.a(0xFFFFFFFF.toInt(), 0x60) } // barra de cristal sobre el fondo animado
         c.drawPath(path, barPaint)
         if (Glass.on) c.drawPath(path, hi)
         val (c1, c2) = Look.colors(context)

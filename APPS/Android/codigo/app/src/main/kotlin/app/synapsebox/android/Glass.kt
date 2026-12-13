@@ -34,7 +34,7 @@ object Glass {
 /** Fondo «aurora»: manchas de color del acento que se desplazan despacio. Solo se anima mientras la pantalla es visible. */
 class AuroraDrawable(private val ctx: Context) : Drawable() {
     private val night = Look.nightFor(ctx)
-    private val base = Paint().apply { color = if (night) (if (Prefs.amoled) 0xFF000000.toInt() else 0xFF0B0D14.toInt()) else 0xFFEEF1FA.toInt() }
+    private val base = Paint().apply { color = if (night) 0xFF070A12.toInt() else 0xFFEAEEF9.toInt() } // el cristal necesita algo de color detrás: ni siquiera con AMOLED es negro puro
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
     private val cols: IntArray
     private var shaders: Array<RadialGradient?> = arrayOfNulls(3)
@@ -45,9 +45,9 @@ class AuroraDrawable(private val ctx: Context) : Drawable() {
     init { val (c1, c2) = Look.colors(ctx); cols = intArrayOf(c1, c2, Glass.shift(c1, 70f)) }
 
     override fun onBoundsChange(b: Rect) {
-        rad = maxOf(b.width(), b.height()) * .6f
+        rad = maxOf(b.width(), b.height()) * .5f
         if (rad <= 0f) return
-        shaders = Array(3) { RadialGradient(0f, 0f, rad, Glass.a(cols[it], if (night) 0x99 else 0x8C), Glass.a(cols[it], 0), Shader.TileMode.CLAMP) }
+        shaders = Array(3) { RadialGradient(0f, 0f, rad, Glass.a(cols[it], if (night) 0xC8 else 0xA0), Glass.a(cols[it], 0), Shader.TileMode.CLAMP) }
     }
 
     override fun draw(c: Canvas) {
@@ -81,16 +81,16 @@ class GlassDrawable(private val ctx: Context, private val radius: Float) : Drawa
     private val night = Look.nightFor(ctx)
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val sheen = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = ctx.resources.displayMetrics.density * 1.2f }
+    private val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = ctx.resources.displayMetrics.density * 1f }
     private val r = RectF()
     private val white = 0xFFFFFFFF.toInt()
 
     override fun onBoundsChange(b: Rect) {
         val w = b.width().toFloat(); val h = b.height().toFloat(); if (w <= 0f || h <= 0f) return
         val c1 = Look.colors(ctx).first
-        fill.color = Glass.a(white, if (night) 0x1C else 0x99)
-        sheen.shader = LinearGradient(0f, 0f, 0f, h, intArrayOf(Glass.a(white, if (night) 0x38 else 0x80), Glass.a(c1, 0x12), 0x00FFFFFF), floatArrayOf(0f, .45f, 1f), Shader.TileMode.CLAMP)
-        edge.shader = LinearGradient(0f, 0f, w, h, intArrayOf(Glass.a(white, if (night) 0x90 else 0xE0), Glass.a(white, 0x10), Glass.a(white, if (night) 0x50 else 0xA0)), floatArrayOf(0f, .55f, 1f), Shader.TileMode.CLAMP)
+        fill.color = Glass.a(white, if (night) 0x12 else 0x8C)
+        sheen.shader = LinearGradient(0f, 0f, 0f, h, intArrayOf(Glass.a(white, if (night) 0x26 else 0x70), Glass.a(c1, if (night) 0x14 else 0x10), 0x00FFFFFF), floatArrayOf(0f, .35f, 1f), Shader.TileMode.CLAMP)
+        edge.shader = LinearGradient(0f, 0f, w, h, intArrayOf(Glass.a(white, if (night) 0x78 else 0xD0), Glass.a(white, 0x0C), Glass.a(white, if (night) 0x40 else 0x90)), floatArrayOf(0f, .5f, 1f), Shader.TileMode.CLAMP)
     }
     override fun draw(c: Canvas) {
         val b = bounds; val s = edge.strokeWidth / 2

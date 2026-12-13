@@ -69,6 +69,10 @@ sbox sessions ; sbox passwd ; sbox trash ; sbox search informe ; sbox update ins
 
 `sbox help` muestra todas las órdenes. Autocompletado en PowerShell: `sbox completion | Out-String | Invoke-Expression` (añádelo a tu `$PROFILE`).
 
+## Novedades 1.8.0
+- **Actualizar compilando el código:** Actualizaciones → «Buscar y compilar desde el código» (o `sbox update compile`, con `--force` para recompilar la misma versión). Descarga el código de `APPS/Windows` (rama `main`, sin la carpeta `dist`), lo compila en tu PC con Rust y sustituye `synapsebox.exe` y `sbox.exe`. Necesita Rust (https://rustup.rs) y, en Windows, las «Herramientas de compilación de Visual Studio» con C++. Las librerías compiladas se guardan, así que las siguientes actualizaciones solo recompilan la app. Si la app está en «Archivos de programa», ejecútala como administrador.
+- La actualización con el paquete `.zip` de `APPS/Windows/dist` sigue igual.
+
 ## Novedades 1.7.0
 - Hojas: las fórmulas se reajustan solas al insertar o borrar filas y columnas (las celdas borradas dan #REF!).
 - Hojas: Rellenar abajo / derecha (ajusta referencias relativas y respeta `$`), Serie numérica y Buscar / Reemplazar todo.
