@@ -22,6 +22,11 @@ Necesita un servidor SynapseBox **2.24.1 o superior** (trae la API de sincroniza
 - **Acceso a todos los archivos:** Android 11+ → permiso «Acceso a todos los archivos»; Android 7–10 → permiso de almacenamiento. Sin él no se puede sincronizar una carpeta elegida libremente.
 - **Seguridad:** el token se guarda cifrado con el Android Keystore (AES-GCM); admite 2FA; avisa si usas `http://`.
 
+## Novedades 1.15.2
+
+- **Panel de administración completo (solo administradores).** La pestaña *Admin* ahora abre el mismo panel de administración de la web dentro de la app, con todas sus secciones y opciones: Resumen, Usuarios, Enlaces, IA (incluida la rotación de varias IAs del servidor 2.35.0), Discos, Avanzado, Empresa, Discord, Plugins y Ajustes. Hay un acceso directo a cada sección. La pestaña solo aparece si tu cuenta es administradora y el servidor vuelve a comprobarlo en cada acción.
+- Al ser el panel real, cualquier novedad del panel web aparece en la app sin actualizarla.
+
 ## Novedades 1.15.1
 - Cristal líquido rediseñado: el fondo animado ahora también aparece en Inicio y detrás de la barra inferior (antes quedaba negro), con colores más vivos aunque uses AMOLED; tarjetas con menos gris, brillo más sutil y borde más fino; iconos de los mosaicos en degradado translúcido; barra inferior de cristal.
 

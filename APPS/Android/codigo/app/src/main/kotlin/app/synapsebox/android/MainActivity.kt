@@ -37,6 +37,9 @@ import kotlinx.coroutines.withContext
 class MainActivity : SecureActivity() {
     private lateinit var web: WebView
     private var chooserCb: ValueCallback<Array<Uri>>? = null
+    private var startTab: String? = null
+
+    companion object { const val EXTRA_PATH = "path"; const val EXTRA_TITLE = "title"; const val EXTRA_TAB = "tab" }
 
     private val chooser = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
         chooserCb?.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(r.resultCode, r.data)); chooserCb = null
@@ -48,8 +51,12 @@ class MainActivity : SecureActivity() {
         if (Prefs.token == null || Prefs.server.isEmpty()) { startActivity(Intent(this, LoginActivity::class.java)); finish(); return }
         WindowCompat.setDecorFitsSystemWindows(window, false)
 
+        // Se puede abrir otra página del servidor (p. ej. el panel de administración, solo para admins) y una pestaña concreta de él
+        val path = (intent.getStringExtra(EXTRA_PATH) ?: "/panel.html").let { if (it.startsWith("/")) it else "/panel.html" }
+        if (path.startsWith("/admin") && !Prefs.isAdmin) { Toast.makeText(this, "Solo para administradores", Toast.LENGTH_LONG).show(); finish(); return }
+        startTab = intent.getStringExtra(EXTRA_TAB)?.takeIf { Regex("[a-z]{1,8}").matches(it) }
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; applyInsets() }
-        val bar = MaterialToolbar(this).apply { title = "Mis archivos"; subtitle = Prefs.username; setNavigationIcon(R.drawable.ic_back); setNavigationOnClickListener { finish() } }
+        val bar = MaterialToolbar(this).apply { title = intent.getStringExtra(EXTRA_TITLE) ?: "Mis archivos"; subtitle = Prefs.username; setNavigationIcon(R.drawable.ic_back); setNavigationOnClickListener { finish() } }
         bar.menu.add(0, 1, 0, "Recargar"); bar.menu.add(0, 2, 1, "Sincronización de carpeta")
         bar.menu.add(0, 3, 2, "Abrir en el navegador"); bar.menu.add(0, 4, 3, "Cerrar sesión")
         bar.setOnMenuItemClickListener {
@@ -73,7 +80,7 @@ class MainActivity : SecureActivity() {
             override fun handleOnBackPressed() { if (web.canGoBack()) web.goBack() else { isEnabled = false; onBackPressedDispatcher.onBackPressed() } }
         })
         injectCookie()
-        if (savedInstanceState != null) web.restoreState(savedInstanceState) else web.loadUrl(Prefs.server + "/panel.html", Ngrok.headers(Prefs.server))
+        if (savedInstanceState != null) web.restoreState(savedInstanceState) else web.loadUrl(Prefs.server + path, Ngrok.headers(Prefs.server))
     }
 
     override fun onSaveInstanceState(outState: Bundle) { super.onSaveInstanceState(outState); if (::web.isInitialized) web.saveState(outState) }
@@ -124,6 +131,8 @@ class MainActivity : SecureActivity() {
                 return true
             }
             override fun onPageFinished(v: WebView, url: String?) {
+                // panel de administración: abre la pestaña pedida (solo la primera vez)
+                val tb = startTab; if (tb != null && url?.contains("/admin/") == true) { startTab = null; v.evaluateJavascript("(function(){var b=document.querySelector('.tab[data-t=\"$tb\"]');if(b)b.click()})()", null) }
                 // seguridad: nunca permitir desplazamiento horizontal de la página (nombres largos, ventanas anchas)
                 v.evaluateJavascript("(function(){if(document.getElementById('sbapp-fix'))return;var s=document.createElement('style');s.id='sbapp-fix';s.textContent='html,body{overflow-x:hidden!important;max-width:100vw!important}';document.head.appendChild(s)})()", null)
             }

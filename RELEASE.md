@@ -1,6 +1,6 @@
-# Versión 2.34.0
+# Versión 2.35.0
 
-- **Documentos: el archivo real se genera al dejar de editar.** Mientras editas, el panel autoguarda cada pocos segundos y antes cada guardado lanzaba una conversión con LibreOffice (CPU y RAM sin necesidad). Ahora el archivo (docx, xlsx, pptx…) se genera cuando pasan 20 s sin guardados y, si se edita sin parar, como mucho cada 3 minutos. Al crear, duplicar o importar sale enseguida. Exportar siempre da lo último: si el archivo aún no está al día, se convierte en ese momento.
-- **Guardados seguros:** un guardado a la vez por documento (antes dos seguidos podían pisarse, p. ej. con el historial de versiones). El candado se libera al terminar.
-- **Se libera todo al terminar:** sin cachés en memoria (2.33.0); además, los restos de conversiones interrumpidas en la carpeta temporal se borran al arrancar y cada hora.
-- La API no cambia.
+- **Varias IAs con rotación automática (Admin → IA).** Ahora puedes configurar todas las IAs que quieras (varias claves o modelos del mismo proveedor incluidas). Si una se queda sin cuota, llega a su límite por minuto, rechaza la clave o se cae, el servidor pasa solo a la siguiente y vuelve a la primera cuando se recupera. Modo «Rotación automática» (por orden) o «Repartir» (alterna entre todas). El panel muestra el estado de cada una y permite probarla, pausarla y reordenarla.
+- **Arreglo de Gemini y del resto de IAs:** funcionaban en la primera ejecución y luego daban error. Causas corregidas: Gemini 3 exige devolver la `thought_signature` de las llamadas a herramientas (se descartaba), las llamadas en paralelo en streaming de Gemini se mezclaban en una sola, y no había reintentos ante límites por minuto o caídas. Además se adaptan los mensajes a cada proveedor (contenido vacío, ids de Mistral).
+- **Proveedores nuevos:** Groq, OpenRouter, Cerebras, Mistral AI, SambaNova, NVIDIA NIM y «Otra compatible con OpenAI» (DeepSeek, Together, LM Studio…), además de los ya existentes. Casi todos tienen plan gratuito; los límites cambian, compruébalos en cada web.
+- Las claves que ya tenías se migran solas al nuevo grupo (la IA que usabas, la primera). `setup-ai` y las variables de entorno aceptan los nuevos proveedores. API en el README.

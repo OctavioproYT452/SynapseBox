@@ -73,8 +73,14 @@ class HomeActivity : SecureActivity() {
 
         // Administración (solo admins)
         val admin = body()
-        tileRow(admin, tl(R.drawable.ic_users, "Archivos de usuarios") { startActivity(Intent(this, AdminFilesActivity::class.java)) })
-        label(admin, "Ver, descargar y eliminar archivos de cualquier usuario. No se crea ni modifica nada.", 13f, alpha = .65f, top = 14)
+        fun adm(tab: String, title: String) = { startActivity(Intent(this, MainActivity::class.java).putExtra(MainActivity.EXTRA_PATH, "/admin/").putExtra(MainActivity.EXTRA_TAB, tab).putExtra(MainActivity.EXTRA_TITLE, title)); Unit }
+        tileRow(admin, tl(R.drawable.ic_home, "Resumen del servidor", adm("dash", "Resumen")), tl(R.drawable.ic_users, "Usuarios", adm("users", "Usuarios")))
+        tileRow(admin, tl(R.drawable.ic_upload, "Enlaces compartidos", adm("links", "Enlaces")), tl(R.drawable.ic_eye, "Asistente de IA", adm("ai", "IA")))
+        tileRow(admin, tl(R.drawable.ic_folder, "Discos", adm("disk", "Discos")), tl(R.drawable.ic_settings, "Avanzado", adm("adv", "Avanzado")))
+        tileRow(admin, tl(R.drawable.ic_shield, "Empresa y seguridad", adm("ent", "Empresa")), tl(R.drawable.ic_file, "Discord", adm("dc", "Discord")))
+        tileRow(admin, tl(R.drawable.ic_grid, "Plugins", adm("plug", "Plugins")), tl(R.drawable.ic_update, "Ajustes del servidor", adm("set", "Ajustes del servidor")))
+        tileRow(admin, tl(R.drawable.ic_search, "Panel de admin completo", adm("dash", "Administración")), tl(R.drawable.ic_users, "Archivos de usuarios") { startActivity(Intent(this, AdminFilesActivity::class.java)) })
+        label(admin, "Es el mismo panel de administración de la web (todas sus secciones y opciones), dentro de la app. Solo aparece si tu cuenta es administradora.", 13f, alpha = .65f, top = 14)
 
         // Ajustes
         val set = body()

@@ -426,7 +426,7 @@ Disponible en `/admin/` solo para administradores. Usa el mismo menú de usuario
 - **Resumen:** usuarios, almacenamiento total, enlaces activos, sesiones activas y estado del servidor (se actualiza cada 5 s).
 - **Usuarios:** alta, edición de cuota y rol, suspensión, cambio de contraseña, cierre de sesiones, explorador de archivos y eliminación.
 - **Enlaces:** todos los enlaces compartidos, con opción de revocarlos.
-- **IA:** activar o desactivar el agente de IA, elegir Grok, OpenAI (ChatGPT), Gemini u Ollama, API key, modelo y límite de usos (ver [Agente de IA](#agente-de-ia-opcional)).
+- **IA:** activar o desactivar el agente de IA, configurar varias IAs con rotación automática (Gemini, Groq, OpenRouter, Cerebras, Mistral, SambaNova, NVIDIA, Grok, OpenAI, Ollama u otra compatible con OpenAI), API key, modelo y límite de usos (ver [Agente de IA](#agente-de-ia-opcional)).
 - **Plugins:** ver [Plugins](#plugins).
 - **Almacenamiento:** varios discos (internos o externos, con detección de discos montados), política de reparto para usuarios nuevos, tope de uso y reserva libre. En **Usuarios** se ve en qué disco está cada cuenta y se puede mover. Ver [Varios discos](#varios-discos-de-almacenamiento).
 - **Avanzado:** modo mantenimiento, máximo de usuarios, duración de la sesión, longitud mínima de contraseña, copia de seguridad de la base de datos y registro de actividad de administración (activable/desactivable).
@@ -469,11 +469,19 @@ Al terminar `npm install`, los instaladores (`scripts/unix/install.sh`, `scripts
      - **Google Gemini:** API key gratuita o de pago en <https://aistudio.google.com/apikey>. Modelo por defecto: `gemini-2.5-flash`.
      - **Ollama:** indicas la URL (por defecto `http://localhost:11434`) y el modelo (por defecto `llama3.1`; instálalo con `ollama pull llama3.1`).
 
-Puedes repetir el asistente con `npm run setup-ai`. Para instalaciones sin teclado: `SYNAPSEBOX_AI=none|grok|openai|gemini|ollama` junto con `SYNAPSEBOX_AI_KEY`, `SYNAPSEBOX_AI_MODEL` y `SYNAPSEBOX_OLLAMA_URL`. Si no hay terminal interactiva, no se cambia nada y la IA queda desactivada.
+Puedes repetir el asistente con `npm run setup-ai`. Para instalaciones sin teclado: `SYNAPSEBOX_AI=none|gemini|groq|openrouter|cerebras|mistral|sambanova|nvidia|grok|openai|ollama` junto con `SYNAPSEBOX_AI_KEY`, `SYNAPSEBOX_AI_MODEL` y `SYNAPSEBOX_OLLAMA_URL`. Si no hay terminal interactiva, no se cambia nada y la IA queda desactivada.
 
 ### Activar, cambiar o desactivar desde el panel
 
-En **Admin → IA** el administrador puede, en cualquier momento y sin reiniciar el servidor, activar la IA (aunque en la instalación dijera que no), pegar o cambiar la API key (con el enlace para conseguirla), cambiar entre Grok, OpenAI, Gemini y Ollama, elegir el modelo, probar la conexión o desactivarla. Cada proveedor en la nube conserva su propia API key y su modelo, así que puedes cambiar de uno a otro sin volver a pegarlos.
+En **Admin → IA** el administrador puede, en cualquier momento y sin reiniciar el servidor, activar o desactivar la IA y configurar **varias IAs a la vez** (desde 2.35.0): cada una es un proveedor + API key + modelo, y puedes repetir proveedor (otra clave u otro modelo con su propia cuota gratuita). Cada IA tiene su botón **Probar**, se puede pausar, reordenar y quitar; las claves se guardan en el servidor y nunca vuelven al navegador.
+
+**Rotación automática.** Con el modo *Rotación automática* se usa la primera IA de la lista y, si falla (límite por minuto, cuota diaria agotada, clave rechazada, modelo inexistente, caída del proveedor o de la red), se pasa **sin que el usuario lo note** a la siguiente; la que falló queda en pausa un tiempo según el error (el que indique el proveedor con `Retry-After`/`retryDelay`, 1 h si es cuota diaria, 10 min si es la clave o el modelo, 15 s si es una caída) y vuelve sola. Con *Repartir* se alterna entre todas para gastar poca cuota de cada una. Si solo hay una IA, los límites por minuto cortos y los fallos temporales se reintentan una vez. Si una respuesta ya empezó a enviarse al usuario no se cambia de IA a mitad. Si todas fallan, el error lista cada una. El estado (OK, en pausa y por qué, último error) se ve en el panel.
+
+**Proveedores incluidos:** Google Gemini, Groq, OpenRouter (modelos `:free`), Cerebras, Mistral AI, SambaNova, NVIDIA NIM, Grok (xAI), OpenAI, Ollama (local) y *Otra compatible con OpenAI* (DeepSeek, Together, LM Studio, vLLM… con su URL base). Gemini, Groq, OpenRouter, Cerebras, Mistral, SambaNova y NVIDIA tienen plan gratuito; **los límites gratuitos cambian a menudo, compruébalos en la web de cada proveedor**. Los modelos deben admitir llamadas a herramientas para funcionar con el agente.
+
+**Gemini:** la API compatible con OpenAI de Gemini 3 exige devolver la «thought_signature» de cada llamada a herramienta (sin ella la segunda petición daba error 400 y el agente dejaba de responder tras la primera ejecución); ahora se conserva y se reenvía, y también se tratan bien las llamadas en paralelo en streaming. Si el historial viene de otra IA tras una rotación, se usa el valor de omisión que Google documenta.
+
+API de administración: `GET /api/admin/ai` (config sin claves + estado de cada IA), `POST /api/admin/ai` con `{ enabled, rotation: "failover"|"roundrobin", pool: [{ id?, provider, model, api_key?, base?, name?, enabled }], limit_count, limit_period }` (`api_key` vacío = conservar la guardada; el formato antiguo `{ provider, api_key, model, url }` sigue valiendo y deja esa IA la primera) y `POST /api/admin/ai/test` (prueba una IA concreta, sin rotación).
 
 ### Límites de uso
 
@@ -488,7 +496,7 @@ El agente trabaja **únicamente dentro de la carpeta del usuario que lo usa** (p
 - Las rutas se validan en el servidor (no se confía en el modelo): se rechazan `..`, rutas absolutas hacia fuera, caracteres de control y enlaces simbólicos, y no se puede operar sobre la carpeta raíz.
 - Se respeta la cuota de almacenamiento del usuario.
 - La API key se guarda en la base de datos (`data/synapsebox.db`) y nunca se devuelve al navegador. Protege esa carpeta y sus copias de seguridad.
-- Con Grok, OpenAI o Gemini, lo que el usuario escriba y el contenido de los archivos que el agente lea se envían a xAI, OpenAI o Google respectivamente; con Ollama todo queda en tu servidor. Tenlo en cuenta al elegir proveedor.
+- Con Grok, OpenAI o Gemini, lo que el usuario escriba y el contenido de los archivos que el agente lea se envían al proveedor que atienda la petición (Google, Groq, xAI, OpenAI, etc.); con Ollama todo queda en tu servidor. Tenlo en cuenta al elegir proveedor.
 
 ## Bot de Discord (opcional)
 
@@ -766,7 +774,7 @@ Los plugins instalados viven en `data/plugins/` y su estado en `data/plugins-sta
 │   │   ├── logger.js      #   Cola en memoria y envío agrupado al canal de registros
 │   │   ├── updates.js     #   Aviso de versiones nuevas
 │   │   └── store.js       #   Vínculos y ajustes en la base de datos
-│   └── ai/                # Agente de IA (Grok/OpenAI/Gemini/Ollama), consultas de un turno para SBScript (ask.js) y cliente con streaming (llm.js)
+│   └── ai/                # Agente de IA (grupo de IAs con rotación: Gemini, Groq, OpenRouter, Cerebras, Mistral, SambaNova, NVIDIA, Grok, OpenAI, Ollama…; pool.js), consultas de un turno para SBScript (ask.js) y cliente con streaming (llm.js)
 │       ├── index.js       #   API pública del módulo
 │       ├── config.js      #   Configuración guardada en la base de datos
 │       ├── validate.js    #   Validación de URL, modelo, clave y límites

@@ -1,7 +1,7 @@
 // Validación y limpieza de los datos de configuración de la IA.
 const cleanUrl = u => {
-  let x; try { x = new URL(String(u || "").trim()); } catch { throw Error("URL de Ollama inválida (ej: http://localhost:11434)"); }
-  if (!/^https?:$/.test(x.protocol)) throw Error("La URL de Ollama debe empezar por http:// o https://");
+  let x; try { x = new URL(String(u || "").trim()); } catch { throw Error("URL inválida (ej: http://localhost:11434 o https://api.ejemplo.com/v1)"); }
+  if (!/^https?:$/.test(x.protocol)) throw Error("La URL debe empezar por http:// o https://");
   return x.origin + x.pathname.replace(/\/+$/, "");
 };
 const cleanModel = m => { m = String(m || "").trim(); if (!m || m.length > 100 || /[\s\0]/.test(m)) throw Error("Nombre de modelo inválido"); return m; };

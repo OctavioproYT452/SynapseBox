@@ -7,7 +7,7 @@
 //   node tools/setup-ai.js --force    vuelve a preguntar aunque ya esté configurada
 //   node tools/setup-ai.js --skip     no pregunta ni cambia nada
 // Instalación sin teclado (variables de entorno):
-//   SYNAPSEBOX_AI=none | grok | openai | gemini | ollama   SYNAPSEBOX_AI_KEY=...   SYNAPSEBOX_AI_MODEL=...   SYNAPSEBOX_OLLAMA_URL=http://localhost:11434
+//   SYNAPSEBOX_AI=none | gemini | groq | openrouter | cerebras | mistral | sambanova | nvidia | grok | openai | ollama   SYNAPSEBOX_AI_KEY=...   SYNAPSEBOX_AI_MODEL=...   SYNAPSEBOX_OLLAMA_URL=http://localhost:11434
 const fs = require("fs"), tty = require("tty"), readline = require("readline");
 const ai = require("../src/ai");
 
@@ -24,7 +24,7 @@ function openInput() {
 async function fromEnv() {
   const p = String(process.env.SYNAPSEBOX_AI || process.env.FILECLOUD_AI || "").toLowerCase();
   if (!p) return false;
-  if (p !== "none" && ![...ai.CLOUD, "ollama"].includes(p)) throw Error("SYNAPSEBOX_AI debe ser none, grok, openai, gemini u ollama");
+  if (p !== "none" && ![...ai.CLOUD, "ollama"].includes(p)) throw Error("SYNAPSEBOX_AI debe ser none, gemini, groq, openrouter, cerebras, mistral, sambanova, nvidia, grok, openai u ollama");
   ai.save({ provider: p, api_key: process.env.SYNAPSEBOX_AI_KEY || process.env.FILECLOUD_AI_KEY, model: process.env.SYNAPSEBOX_AI_MODEL || process.env.FILECLOUD_AI_MODEL, url: process.env.SYNAPSEBOX_OLLAMA_URL || process.env.FILECLOUD_OLLAMA_URL });
   ok("IA configurada desde variables de entorno: " + (p === "none" ? "sin IA" : ai.describe()));
   return true;
